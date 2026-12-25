@@ -1,0 +1,18 @@
+# Gradle & Android Studio
+.gradle/
+.idea/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+*.hprof
+.DS_Store
+
+# Signing keys & credentials (KEEP PRIVATE in Google Drive ONLY!)
+signing/
+*.jks
+*.keystore
+signing.properties
+SIGNING_INFO.txt
+google-services.json
