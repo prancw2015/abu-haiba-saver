@@ -283,13 +283,14 @@ enum class ImageOutputFormat(val ext: String, val label: String) {
     WEBP("webp", "WEBP")
 }
 
-enum class CookieSitePreset(val titleAr: String, val url: String, val platform: SocialPlatform) {
-    INSTAGRAM("إنستغرام", "https://www.instagram.com/accounts/login/", SocialPlatform.INSTAGRAM),
-    FACEBOOK("فيسبوك", "https://m.facebook.com/login/", SocialPlatform.FACEBOOK),
-    THREADS("ثريدز", "https://www.threads.net/login", SocialPlatform.THREADS),
-    YOUTUBE("يوتيوب", "https://accounts.google.com/ServiceLogin?service=youtube", SocialPlatform.YOUTUBE),
-    TIKTOK("تيك توك", "https://www.tiktok.com/login", SocialPlatform.TIKTOK),
-    X_TWITTER("إكس (تويتر)", "https://x.com/i/flow/login", SocialPlatform.X_TWITTER)
+enum class CookieSitePreset(val titleAr: String, val url: String, val desktopUrl: String, val platform: SocialPlatform) {
+    INSTAGRAM("إنستغرام", "https://www.instagram.com/accounts/login/", "https://www.instagram.com/accounts/login/", SocialPlatform.INSTAGRAM),
+    FACEBOOK("فيسبوك", "https://m.facebook.com/login/", "https://www.facebook.com/login/", SocialPlatform.FACEBOOK),
+    THREADS("ثريدز", "https://www.threads.com/login", "https://www.threads.com/login", SocialPlatform.THREADS),
+    YOUTUBE("يوتيوب", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F", "https://www.youtube.com/account", SocialPlatform.YOUTUBE),
+    TIKTOK("تيك توك", "https://www.tiktok.com/login", "https://www.tiktok.com/login", SocialPlatform.TIKTOK),
+    X_TWITTER("إكس (تويتر)", "https://x.com/i/flow/login", "https://x.com/i/flow/login", SocialPlatform.X_TWITTER),
+    REDDIT("ريديت", "https://www.reddit.com/login/", "https://old.reddit.com/login/", SocialPlatform.REDDIT)
 }
 
 data class VaultItem(

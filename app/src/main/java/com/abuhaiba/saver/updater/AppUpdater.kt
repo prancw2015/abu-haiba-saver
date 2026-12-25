@@ -21,7 +21,8 @@ data class AppUpdateInfo(
     val downloadUrl: String,
     val assetName: String,
     val assetSizeBytes: Long,
-    val htmlUrl: String
+    val htmlUrl: String,
+    val sha256: String = ""
 )
 
 sealed interface UpdateCheckState {
@@ -99,6 +100,9 @@ object AppUpdater {
         val conn = (URL("$VERSION_JSON_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 12000
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Pragma", "no-cache")
             setRequestProperty("User-Agent", "ABU-HAIBA-SAVER/$currentVersion")
         }
         return try {
@@ -117,7 +121,8 @@ object AppUpdater {
                 downloadUrl = url,
                 assetName = chosen.optString("name"),
                 assetSizeBytes = chosen.optLong("size", 0L),
-                htmlUrl = json.optString("htmlUrl")
+                htmlUrl = json.optString("htmlUrl"),
+                sha256 = chosen.optString("sha256", "")
             )
         } finally {
             conn.disconnect()
@@ -170,6 +175,13 @@ object AppUpdater {
                 if (!apkFile.exists() || apkFile.length() < 100_000L) {
                     throw IllegalStateException("ملف التحديث غير مكتمل، أعد المحاولة")
                 }
+                if (info.sha256.isNotBlank()) {
+                    val actual = computeSha256(apkFile)
+                    if (!actual.equals(info.sha256.trim(), ignoreCase = true)) {
+                        apkFile.delete()
+                        throw IllegalStateException("فشل التحقق من سلامة ملف التحديث (SHA-256)")
+                    }
+                }
                 withContext(Dispatchers.Main) {
                     launchInstaller(context, apkFile)
                 }
@@ -178,6 +190,19 @@ object AppUpdater {
                 conn.disconnect()
             }
         }
+    }
+
+    private fun computeSha256(file: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(16 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun launchInstaller(context: Context, apkFile: File) {

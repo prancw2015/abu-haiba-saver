@@ -356,7 +356,10 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                     engineState = engineState,
                     isUpdatingEngine = isUpdatingEngine,
                     updateState = updateState,
-                    onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
+                    onCheckAppUpdate = {
+                        dismissUpdateDialog = false
+                        viewModel.checkForAppUpdate(manual = true)
+                    },
                     onStartAppUpdate = viewModel::startAppUpdate,
                     onCancelAppUpdate = viewModel::cancelAppUpdate,
                     onThemeChanged = viewModel::setThemeMode,
