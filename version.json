@@ -1,0 +1,27 @@
+{
+  "versionName": "2.2.0",
+  "versionCode": 4,
+  "releaseTitle": "ABU HAIBA SAVER v2.2.0",
+  "releaseNotes": "- تحديث داخلي أونلاين من GitHub يختار معمارية هاتفك تلقائياً\n- دعم كامل لروابط ثريدز (threads.com/share/, threads.net/share/)\n- محوّل الصيغ الشامل (فيديو/GIF/صوت/صور)\n- الخزنة السرية بـ PIN وبصمة، SponsorBlock، القص، الجدولة، Wi-Fi فقط، Cookies",
+  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.2.0",
+  "assets": [
+    {
+      "name": "ABU-HAIBA-SAVER-v2.2.0-arm64-v8a-release.apk",
+      "abi": "arm64-v8a",
+      "size": 72211639,
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.2.0-arm64-v8a-release.apk"
+    },
+    {
+      "name": "ABU-HAIBA-SAVER-v2.2.0-armeabi-v7a-release.apk",
+      "abi": "armeabi-v7a",
+      "size": 65042893,
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.2.0-armeabi-v7a-release.apk"
+    },
+    {
+      "name": "ABU-HAIBA-SAVER-v2.2.0-x86_64-release.apk",
+      "abi": "x86_64",
+      "size": 75218720,
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.2.0-x86_64-release.apk"
+    }
+  ]
+}
