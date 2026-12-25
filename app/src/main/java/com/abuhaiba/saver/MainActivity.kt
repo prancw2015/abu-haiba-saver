@@ -293,6 +293,10 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                         }
                     )
 
+                    ToolDestination.STUDIO -> com.abuhaiba.saver.ui.screens.StudioScreen(
+                        onBack = { activeTool = ToolDestination.HUB }
+                    )
+
                     ToolDestination.CONVERTER -> ConverterScreen(
                         state = converterState,
                         onBack = { activeTool = ToolDestination.HUB },

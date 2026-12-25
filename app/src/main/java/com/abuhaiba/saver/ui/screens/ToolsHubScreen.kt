@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -40,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.abuhaiba.saver.data.AppSettings
 
 enum class ToolDestination {
-    HUB, CONVERTER, LIBRARY, VAULT, COOKIES
+    HUB, STUDIO, CONVERTER, LIBRARY, VAULT, COOKIES
 }
 
 @Composable
@@ -63,11 +64,22 @@ fun ToolsHubScreen(
                     style = MaterialTheme.typography.headlineMedium
                 )
                 Text(
-                    text = "تحويل الصيغ، المكتبة، الخزنة السرية، وتسجيل الدخول",
+                    text = "استوديو النغمات والقص، تحويل الصيغ، المكتبة، الخزنة، وتسجيل الدخول",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        item {
+            ToolFeatureCard(
+                title = "استوديو النغمات والقص",
+                subtitle = "صنع نغمات الرنين (مع معاينة وتدرج ناعم Fade وتعيين كنغمة رنين/إشعار/منبّه) + قص الفيديوهات والصوتيات وحفظها بصيغ متعددة.",
+                badge = "جديد ★",
+                icon = Icons.Rounded.NotificationsActive,
+                gradient = listOf(Color(0xFF0EA5E9), Color(0xFF0284C7)),
+                onClick = { onOpenTool(ToolDestination.STUDIO) }
+            )
         }
 
         item {
