@@ -1,27 +1,30 @@
 {
-  "versionName": "2.2.0",
-  "versionCode": 4,
-  "releaseTitle": "ABU HAIBA SAVER v2.2.0",
-  "releaseNotes": "- تحديث داخلي أونلاين من GitHub يختار معمارية هاتفك تلقائياً\n- دعم كامل لروابط ثريدز (threads.com/share/, threads.net/share/)\n- محوّل الصيغ الشامل (فيديو/GIF/صوت/صور)\n- الخزنة السرية بـ PIN وبصمة، SponsorBlock، القص، الجدولة، Wi-Fi فقط، Cookies",
-  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.2.0",
+  "versionName": "2.3.0",
+  "versionCode": 5,
+  "releaseTitle": "ABU HAIBA SAVER v2.3.0",
+  "releaseNotes": "- إصلاح شامل لتسجيل الدخول على فيسبوك وإنستغرام وثريدز ويوتيوب وتيك توك وإكس وريديت\n- إزالة وسم ;wv من User-Agent، منع أخطاء الروابط intent:// وfb://، دعم نوافذ OAuth المنبثقة\n- شريط متصفح كامل مع زر نسخة الكمبيوتر/الجوال، شريط تحميل، وحفظ تلقائي للكوكيز عند تسجيل الدخول\n- تطبيع نطاقات cookies.txt ودعم استيراد JSON (Cookie-Editor) بالإضافة لـ Netscape\n- تحسين التحديث الداخلي: منع الكاش، التحقق من SHA-256، وإعادة إظهار نافذة التحديث عند الفحص اليدوي",
+  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.3.0",
   "assets": [
     {
-      "name": "ABU-HAIBA-SAVER-v2.2.0-arm64-v8a-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.3.0-arm64-v8a-release.apk",
       "abi": "arm64-v8a",
-      "size": 72211639,
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.2.0-arm64-v8a-release.apk"
+      "size": 72223715,
+      "sha256": "49000975f008fb77a14ae04543cd31e1d5df31f5c961302e355b714fdef34eaf",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.3.0-arm64-v8a-release.apk"
     },
     {
-      "name": "ABU-HAIBA-SAVER-v2.2.0-armeabi-v7a-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.3.0-armeabi-v7a-release.apk",
       "abi": "armeabi-v7a",
-      "size": 65042893,
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.2.0-armeabi-v7a-release.apk"
+      "size": 65054969,
+      "sha256": "ea72c8ce5b57960b2b5335f7e6a2bacaf8014022c8f963816eca41dd14ef4643",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.3.0-armeabi-v7a-release.apk"
     },
     {
-      "name": "ABU-HAIBA-SAVER-v2.2.0-x86_64-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.3.0-x86_64-release.apk",
       "abi": "x86_64",
-      "size": 75218720,
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.2.0-x86_64-release.apk"
+      "size": 75230792,
+      "sha256": "2486d4476332fa0b8926a32ed08b9fe774d873d132144155f0020d2b7fbb2d03",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.3.0-x86_64-release.apk"
     }
   ]
 }
