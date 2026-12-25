@@ -1,30 +1,30 @@
 {
-  "versionName": "2.3.0",
-  "versionCode": 5,
-  "releaseTitle": "ABU HAIBA SAVER v2.3.0",
-  "releaseNotes": "- إصلاح شامل لتسجيل الدخول على فيسبوك وإنستغرام وثريدز ويوتيوب وتيك توك وإكس وريديت\n- إزالة وسم ;wv من User-Agent، منع أخطاء الروابط intent:// وfb://، دعم نوافذ OAuth المنبثقة\n- شريط متصفح كامل مع زر نسخة الكمبيوتر/الجوال، شريط تحميل، وحفظ تلقائي للكوكيز عند تسجيل الدخول\n- تطبيع نطاقات cookies.txt ودعم استيراد JSON (Cookie-Editor) بالإضافة لـ Netscape\n- تحسين التحديث الداخلي: منع الكاش، التحقق من SHA-256، وإعادة إظهار نافذة التحديث عند الفحص اليدوي",
-  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.3.0",
+  "versionName": "2.4.0",
+  "versionCode": 6,
+  "releaseTitle": "ABU HAIBA SAVER v2.4.0 — استوديو النغمات والقص",
+  "releaseNotes": "- جديد: استوديو النغمات والقص داخل تبويب الأدوات المتقدمة\n- صانع نغمات الرنين: شريط قص تفاعلي، معاينة المقطع المحدد قبل الحفظ، تدرج دخول/خروج ناعم (Fade In/Out)، رفع/خفض الصوت (50%–200%)، وتعيين بضغطة واحدة كنغمة رنين أو إشعار أو منبّه\n- قص الفيديو: قص سريع فائق بدون إعادة ترميز (-c copy) أو تحويل وقص بدقات متعددة (MP4 / MKV / WEBM / MOV / AVI / GIF)\n- قص الصوت: استخراج الصوت من أي فيديو أو قص ملف صوتي وحفظه بصيغ MP3 / M4A / AAC / OGG / OPUS / WAV / FLAC مع اختيار الجودة\n- يشمل كل إصلاحات تسجيل الدخول والتحديث الداخلي من v2.3.0",
+  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.4.0",
   "assets": [
     {
-      "name": "ABU-HAIBA-SAVER-v2.3.0-arm64-v8a-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.4.0-arm64-v8a-release.apk",
       "abi": "arm64-v8a",
-      "size": 72223715,
-      "sha256": "49000975f008fb77a14ae04543cd31e1d5df31f5c961302e355b714fdef34eaf",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.3.0-arm64-v8a-release.apk"
+      "size": 72276127,
+      "sha256": "111adbad38c2ccccfb8904b77a7ebfb33f65d217305645b4ee065ecc5c827d8c",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.4.0-arm64-v8a-release.apk"
     },
     {
-      "name": "ABU-HAIBA-SAVER-v2.3.0-armeabi-v7a-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.4.0-armeabi-v7a-release.apk",
       "abi": "armeabi-v7a",
-      "size": 65054969,
-      "sha256": "ea72c8ce5b57960b2b5335f7e6a2bacaf8014022c8f963816eca41dd14ef4643",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.3.0-armeabi-v7a-release.apk"
+      "size": 65107381,
+      "sha256": "26b6a8dbd3d2f342449ede2f21ace44a885ba942d575cd126e30952238f1d1a5",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.4.0-armeabi-v7a-release.apk"
     },
     {
-      "name": "ABU-HAIBA-SAVER-v2.3.0-x86_64-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.4.0-x86_64-release.apk",
       "abi": "x86_64",
-      "size": 75230792,
-      "sha256": "2486d4476332fa0b8926a32ed08b9fe774d873d132144155f0020d2b7fbb2d03",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.3.0-x86_64-release.apk"
+      "size": 75283208,
+      "sha256": "d738d5c1f63bd7ae23557653a873eec8138e83cbe2e87c7e3f734b8e9e7cd773",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.4.0-x86_64-release.apk"
     }
   ]
 }
