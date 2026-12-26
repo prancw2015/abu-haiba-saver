@@ -1,30 +1,30 @@
 {
-  "versionName": "2.4.0",
-  "versionCode": 6,
-  "releaseTitle": "ABU HAIBA SAVER v2.4.0 — استوديو النغمات والقص",
-  "releaseNotes": "- جديد: استوديو النغمات والقص داخل تبويب الأدوات المتقدمة\n- صانع نغمات الرنين: شريط قص تفاعلي، معاينة المقطع المحدد قبل الحفظ، تدرج دخول/خروج ناعم (Fade In/Out)، رفع/خفض الصوت (50%–200%)، وتعيين بضغطة واحدة كنغمة رنين أو إشعار أو منبّه\n- قص الفيديو: قص سريع فائق بدون إعادة ترميز (-c copy) أو تحويل وقص بدقات متعددة (MP4 / MKV / WEBM / MOV / AVI / GIF)\n- قص الصوت: استخراج الصوت من أي فيديو أو قص ملف صوتي وحفظه بصيغ MP3 / M4A / AAC / OGG / OPUS / WAV / FLAC مع اختيار الجودة\n- يشمل كل إصلاحات تسجيل الدخول والتحديث الداخلي من v2.3.0",
-  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.4.0",
+  "versionName": "2.5.0",
+  "versionCode": 7,
+  "releaseTitle": "ABU HAIBA SAVER v2.5.0 — المراجعة الشاملة وإصلاح تسجيل الدخول",
+  "releaseNotes": "- إصلاح شامل لتسجيل الدخول والكوكيز: نافذة تحقق حية OAuth / 2FA، كشف أخطاء 403 / 429 / checkpoint بالعربي، مسح كوكيز منصة واحدة فقط، استيراد ملف cookies.txt / JSON من الهاتف، ومزامنة الدومينات (threads.com↔net، x.com↔twitter.com، google.com↔youtube.com)\n- تصميم عائلة أبو هيبة الجديد: خط IBM Plex Sans Arabic (غير مضغوط لمنع أي كراش عند الفتح)، لون فيروزي موحّد (Teal)، ووضع فاتح/داكن حسب الوقت (06:00 صباحاً / 06:00 مساءً)\n- أمان الخزنة السرية: تشفير حقيقي للملفات الجديدة AES-256-GCM عبر AndroidKeyStore، تجزئة PIN بـ PBKDF2-HMAC-SHA256، وقفل مؤقت 30 ثانية بعد 5 محاولات خاطئة\n- محرك تنزيل وFFmpeg محسّن: إيقاف/إلغاء التحويل والقص بأمان، استكمال التنزيل (--continue)، حفظ قائمة الانتظار عند الإغلاق، فحص المساحة الحرة، فرز حسب المنصة، وتحذير الروابط المكررة\n- ميزات جديدة: لصق متعدد للروابط (Batch Paste)، ضغط الفيديو لواتساب 16MB وتيليجرام 50MB وكتم الصوت، موجة صوتية تفاعلية في استوديو النغمات، زر مشاركة مباشر لـ Abu Haiba Sender، وزر إلغاء الكل في الإشعارات\n- تحديث داخلي ذكي بدون إعادة تنزيل الـ APK بعد منح صلاحية التثبيت + إشعارات تلقائية للتحديثات كل 12 ساعة\n- إصلاحات ثبات: AudioFocus ومنع التكرار اللانهائي في مشغل الصوت، منع OOM عند تحويل الصور الكبيرة، وBackHandler داخل الأدوات",
+  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.5.0",
   "assets": [
     {
-      "name": "ABU-HAIBA-SAVER-v2.4.0-arm64-v8a-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.5.0-arm64-v8a-release.apk",
       "abi": "arm64-v8a",
-      "size": 72276127,
-      "sha256": "111adbad38c2ccccfb8904b77a7ebfb33f65d217305645b4ee065ecc5c827d8c",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.4.0-arm64-v8a-release.apk"
+      "size": 73305791,
+      "sha256": "fc376f247c500cae4cb2da6defdbacdc6d7efcf7bd96d44769da3b1fca07002d",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.5.0-arm64-v8a-release.apk"
     },
     {
-      "name": "ABU-HAIBA-SAVER-v2.4.0-armeabi-v7a-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.5.0-armeabi-v7a-release.apk",
       "abi": "armeabi-v7a",
-      "size": 65107381,
-      "sha256": "26b6a8dbd3d2f342449ede2f21ace44a885ba942d575cd126e30952238f1d1a5",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.4.0-armeabi-v7a-release.apk"
+      "size": 66137045,
+      "sha256": "822ea7600356b5a6bf9832e82c559598ce15455f07558463f14af5a1d386cf0f",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.5.0-armeabi-v7a-release.apk"
     },
     {
-      "name": "ABU-HAIBA-SAVER-v2.4.0-x86_64-release.apk",
+      "name": "ABU-HAIBA-SAVER-v2.5.0-x86_64-release.apk",
       "abi": "x86_64",
-      "size": 75283208,
-      "sha256": "d738d5c1f63bd7ae23557653a873eec8138e83cbe2e87c7e3f734b8e9e7cd773",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.4.0-x86_64-release.apk"
+      "size": 76312868,
+      "sha256": "c89e1826afd82201fbf71722b6b08e1c5a226a2b247b487fc0d9e64573a371a8",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/raw/releases/ABU-HAIBA-SAVER-v2.5.0-x86_64-release.apk"
     }
   ]
 }
