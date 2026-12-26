@@ -42,9 +42,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
-            cat <<EOF > signing.properties
-          storeFile=app/release.jks
+            mkdir -p signing
+            echo "$KEYSTORE_BASE64" | base64 -d > signing/release.jks
+            cat <<EOF > signing/signing.properties
+          storeFile=signing/release.jks
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
@@ -62,6 +63,10 @@ jobs:
         run: |
           mkdir -p dist
           find app/build/outputs/apk/release -name "*.apk" -exec cp {} dist/ \;
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ] && ls dist/*unsigned*.apk >/dev/null 2>&1; then
+            echo "::error::Unsigned APK produced even though signing secrets are configured!"
+            exit 1
+          fi
           cd dist
           sha256sum *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -144,4 +149,4 @@ jobs:
 
       - name: Cleanup keystore
         if: always()
-        run: rm -f app/release.jks signing.properties
+        run: rm -rf signing app/release.jks signing.properties
