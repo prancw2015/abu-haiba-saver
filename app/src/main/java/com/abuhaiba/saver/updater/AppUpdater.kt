@@ -166,56 +166,126 @@ object AppUpdater {
             }
 
             val updatesDir = File(context.cacheDir, "updates").apply {
-                if (exists()) listFiles()?.forEach { it.delete() }
                 mkdirs()
             }
-            val apkFile = File(updatesDir, info.assetName.ifBlank { "update-${info.versionName}.apk" })
-            val conn = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 20000
-                readTimeout = 45000
-                setRequestProperty("User-Agent", "ABU-HAIBA-SAVER")
-            }
-            try {
-                if (conn.responseCode !in 200..299) {
-                    throw IllegalStateException("فشل تنزيل التحديث (HTTP ${conn.responseCode})")
+            val apkName = info.assetName.ifBlank { "update-${info.versionName}.apk" }
+            val apkFile = File(updatesDir, apkName)
+            val partFile = File(updatesDir, "$apkName.part")
+
+            // Clean unrelated stale files in updates/ while preserving our .part for resume
+            updatesDir.listFiles()?.forEach { f ->
+                if (f.name != apkFile.name && f.name != partFile.name) {
+                    runCatching { f.delete() }
                 }
-                val total = if (conn.contentLengthLong > 0L) conn.contentLengthLong else info.assetSizeBytes
-                var downloaded = 0L
-                val buf = ByteArray(16 * 1024)
-                conn.inputStream.use { input ->
-                    apkFile.outputStream().use { output ->
-                        while (true) {
-                            if (cancelRequested) {
-                                apkFile.delete()
-                                throw IllegalStateException("تم إلغاء تنزيل التحديث")
+            }
+
+            val maxAttempts = 4
+            var attempt = 0
+            var total = info.assetSizeBytes
+
+            while (attempt < maxAttempts) {
+                attempt++
+                if (cancelRequested) {
+                    partFile.delete()
+                    throw IllegalStateException("تم إلغاء تنزيل التحديث")
+                }
+
+                val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                val conn = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 25000
+                    readTimeout = 60000
+                    setRequestProperty("User-Agent", "ABU-HAIBA-SAVER")
+                    if (existingBytes > 0L) {
+                        setRequestProperty("Range", "bytes=$existingBytes-")
+                    }
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299 && code != 206) {
+                        if (code == 416 && existingBytes > 100_000L) {
+                            break
+                        }
+                        throw IllegalStateException("فشل تنزيل التحديث (HTTP $code)")
+                    }
+                    val resumed = (code == 206 && existingBytes > 0L)
+                    if (!resumed && partFile.exists()) {
+                        partFile.delete()
+                    }
+                    val respLen = conn.contentLengthLong
+                    total = when {
+                        resumed && respLen > 0L -> existingBytes + respLen
+                        respLen > 0L -> respLen
+                        else -> info.assetSizeBytes
+                    }
+                    var downloaded = if (resumed) existingBytes else 0L
+                    val buf = ByteArray(32 * 1024)
+                    conn.inputStream.use { input ->
+                        java.io.FileOutputStream(partFile, resumed).use { output ->
+                            while (true) {
+                                if (cancelRequested) {
+                                    partFile.delete()
+                                    throw IllegalStateException("تم إلغاء تنزيل التحديث")
+                                }
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                output.write(buf, 0, n)
+                                downloaded += n
+                                val pct = if (total > 0L) (downloaded * 100f / total).coerceIn(0f, 100f) else 0f
+                                val dlMb = String.format(java.util.Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
+                                val totMb = if (total > 0L) String.format(java.util.Locale.US, "%.1f", total / (1024.0 * 1024.0)) else "?"
+                                onProgress(pct, "${pct.toInt()}% • $dlMb / $totMb MB")
                             }
-                            val n = input.read(buf)
-                            if (n == -1) break
-                            output.write(buf, 0, n)
-                            downloaded += n
-                            val pct = if (total > 0L) (downloaded * 100f / total).coerceIn(0f, 100f) else 0f
-                            val dlMb = String.format(java.util.Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
-                            val totMb = if (total > 0L) String.format(java.util.Locale.US, "%.1f", total / (1024.0 * 1024.0)) else "?"
-                            onProgress(pct, "${pct.toInt()}% • $dlMb / $totMb MB")
                         }
                     }
-                }
-                if (!apkFile.exists() || apkFile.length() < 100_000L) {
-                    throw IllegalStateException("ملف التحديث غير مكتمل، أعد المحاولة")
-                }
-                if (info.sha256.isNotBlank()) {
-                    val actual = computeSha256(apkFile)
-                    if (!actual.equals(info.sha256.trim(), ignoreCase = true)) {
-                        apkFile.delete()
-                        throw IllegalStateException("فشل التحقق من سلامة ملف التحديث (SHA-256)")
+                    if (total <= 0L || partFile.length() >= total) {
+                        break
                     }
+                    throw java.io.IOException("Incomplete download")
+                } catch (e: Exception) {
+                    if (cancelRequested) throw e
+                    if (attempt >= maxAttempts) {
+                        throw IllegalStateException(friendlyNetworkError(e))
+                    }
+                    val pct = if (total > 0L && partFile.exists()) (partFile.length() * 100f / total).coerceIn(0f, 99f) else 0f
+                    onProgress(pct, "انقطع الاتصال — جاري استكمال التنزيل ($attempt/$maxAttempts)...")
+                    kotlinx.coroutines.delay(1500L * attempt)
+                } finally {
+                    conn.disconnect()
                 }
-                val res = withContext(Dispatchers.Main) { launchInstaller(context, apkFile) }
-                apkFile to res
-            } finally {
-                conn.disconnect()
             }
+
+            if (!partFile.exists() || partFile.length() < 100_000L) {
+                throw IllegalStateException("ملف التحديث غير مكتمل، أعد المحاولة")
+            }
+            if (apkFile.exists()) apkFile.delete()
+            if (!partFile.renameTo(apkFile)) {
+                partFile.copyTo(apkFile, overwrite = true)
+                partFile.delete()
+            }
+            if (info.sha256.isNotBlank()) {
+                val actual = computeSha256(apkFile)
+                if (!actual.equals(info.sha256.trim(), ignoreCase = true)) {
+                    apkFile.delete()
+                    throw IllegalStateException("فشل التحقق من سلامة ملف التحديث (SHA-256)")
+                }
+            }
+            val res = withContext(Dispatchers.Main) { launchInstaller(context, apkFile) }
+            apkFile to res
+        }
+    }
+
+    private fun friendlyNetworkError(e: Exception): String {
+        val msg = e.message.orEmpty().lowercase()
+        return when {
+            msg.contains("connection abort") || msg.contains("broken pipe") || msg.contains("connection reset") ->
+                "انقطع الاتصال أثناء تنزيل التحديث (قد يوقفه النظام عند الخروج من التطبيق). أعد المحاولة وسيكمل من حيث توقف."
+            msg.contains("timeout") ->
+                "انتهت مهلة الاتصال بالخادم — تحقق من سرعة الإنترنت وحاول مرة أخرى."
+            msg.contains("unable to resolve host") || msg.contains("unknownhost") ->
+                "لا يوجد اتصال بالإنترنت حالياً."
+            e.message?.isNotBlank() == true -> e.message!!
+            else -> "تعذر تنزيل التحديث — تحقق من الاتصال وأعد المحاولة."
         }
     }
 

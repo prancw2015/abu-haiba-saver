@@ -65,7 +65,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.graphics.Color
+import android.view.ViewGroup
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -163,11 +167,14 @@ fun CookiesScreen(
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(true)
-            useWideViewPort = true
-            loadWithOverviewMode = true
+            useWideViewPort = isDesktop
+            loadWithOverviewMode = isDesktop
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            textZoom = 100
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
             userAgentString = if (isDesktop) DESKTOP_CHROME_UA else MOBILE_CHROME_UA
@@ -376,8 +383,11 @@ fun CookiesScreen(
                         Icon(Icons.Rounded.Refresh, contentDescription = "إعادة تحميل", modifier = Modifier.size(18.dp))
                     }
                     Text(
-                        text = "\u200E" + currentUrl.removePrefix("https://").removePrefix("http://"),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = currentUrl.removePrefix("https://").removePrefix("http://"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            textDirection = TextDirection.Ltr
+                        ),
+                        textAlign = TextAlign.Left,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -471,6 +481,11 @@ fun CookiesScreen(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(Color.WHITE)
                         configureWebViewSettings(this, desktopMode)
 
                         webChromeClient = object : WebChromeClient() {
