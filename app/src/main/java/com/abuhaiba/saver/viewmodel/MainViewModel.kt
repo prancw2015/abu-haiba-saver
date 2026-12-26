@@ -237,11 +237,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emitToast("تم التقاط رابط من الحافظة (${PlatformDetector.detect(url).displayNameAr})")
     }
 
+    private val _quickShareUrl = MutableStateFlow<String?>(null)
+    val quickShareUrl: StateFlow<String?> = _quickShareUrl.asStateFlow()
+
     fun handleIncomingSharedText(sharedText: String) {
         val url = PlatformDetector.extractFirstUrl(sharedText) ?: return
         lastClipboardUrl = url
         onUrlChanged(url)
+        _quickShareUrl.value = url
+    }
+
+    fun dismissQuickShare() {
+        _quickShareUrl.value = null
+    }
+
+    fun previewShared(url: String) {
+        _quickShareUrl.value = null
+        onUrlChanged(url)
         fetchMediaInfo(url)
+    }
+
+    fun quickDownloadShared(url: String, audioOnly: Boolean) {
+        _quickShareUrl.value = null
+        if (!PlatformDetector.isValidUrl(url)) {
+            emitToast("رابط غير صالح")
+            return
+        }
+        val s = settings.value
+        val hs = _homeState.value
+        val platform = PlatformDetector.detect(url)
+        val task = DownloadTask(
+            id = UUID.randomUUID().toString(),
+            url = url,
+            title = "ميديا من ${platform.displayNameAr}",
+            thumbnailUrl = null,
+            platform = platform,
+            mode = if (audioOnly) MediaMode.AUDIO else MediaMode.VIDEO,
+            videoHeight = hs.selectedVideoHeight,
+            audioFormat = if (audioOnly) AudioFormat.MP3 else s.defaultAudioFormat,
+            audioBitrate = s.defaultAudioBitrate,
+            downloadSubtitles = false,
+            embedMetadata = hs.embedMetadata,
+            watermarkFree = hs.watermarkFree,
+            useAria2c = s.useAria2c,
+            sponsorBlock = s.sponsorBlockEnabled
+        )
+        coordinator.enqueue(task)
+        emitToast(if (audioOnly) "بدأ تنزيل الصوت (MP3) في الخلفية" else "بدأ تنزيل الفيديو في الخلفية")
     }
 
     fun selectRecentLink(url: String) {
