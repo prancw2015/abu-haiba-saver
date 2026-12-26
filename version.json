@@ -2,31 +2,31 @@
   "versionName": "2.5.1",
   "versionCode": 8,
   "releaseTitle": "ABU HAIBA SAVER v2.5.1",
-  "releaseNotes": "- chore(release): bump version to v2.5.1 (#5)",
+  "releaseNotes": "- ci: place keystore under signing/ and fail if unsigned APK produced (#6)",
   "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.5.1",
   "assets": [
     {
-      "name": "app-arm64-v8a-release-unsigned.apk",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-arm64-v8a-release-unsigned.apk",
-      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-arm64-v8a-release-unsigned.apk",
-      "size": 73293607,
-      "sha256": "094e541a2a2823b44ea3b11423bbe98a2f9b32470df6396644ae29405ec2ba3f",
+      "name": "app-arm64-v8a-release.apk",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-arm64-v8a-release.apk",
+      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-arm64-v8a-release.apk",
+      "size": 73305895,
+      "sha256": "9ab70c6815341a5e62928a8591fddb43fc75d96e623378fcfee40ba60911a62a",
       "abi": "arm64-v8a"
     },
     {
-      "name": "app-armeabi-v7a-release-unsigned.apk",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-armeabi-v7a-release-unsigned.apk",
-      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-armeabi-v7a-release-unsigned.apk",
-      "size": 66124861,
-      "sha256": "72374d866939a7e85cb57a4d000db1c1f98387e686cbf108c091b88d983a6d82",
+      "name": "app-armeabi-v7a-release.apk",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-armeabi-v7a-release.apk",
+      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-armeabi-v7a-release.apk",
+      "size": 66137149,
+      "sha256": "9f684f2dae6c193b699d0d7d4c515ff70ee84a76341e94ef5b6604b2e1cea4d5",
       "abi": "armeabi-v7a"
     },
     {
-      "name": "app-x86_64-release-unsigned.apk",
-      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-x86_64-release-unsigned.apk",
-      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-x86_64-release-unsigned.apk",
-      "size": 76300688,
-      "sha256": "a7206e7b6419004c454f937ad5113dd1edf59303fa277d9d64afeab486b6ab84",
+      "name": "app-x86_64-release.apk",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-x86_64-release.apk",
+      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.5.1/app-x86_64-release.apk",
+      "size": 76312976,
+      "sha256": "d15687258350a24ce054f399849e90731e7a02e7b3893a4fb7181c4d3a07ba9e",
       "abi": "x86_64"
     }
   ]
