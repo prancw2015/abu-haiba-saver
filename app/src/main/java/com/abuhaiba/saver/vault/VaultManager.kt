@@ -12,10 +12,12 @@ import com.abuhaiba.saver.data.MediaMode
 import com.abuhaiba.saver.data.VaultItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.DataInputStream
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.CipherInputStream
 import javax.crypto.CipherOutputStream
@@ -31,7 +33,7 @@ object VaultManager {
     private const val ENC_SUFFIX = ".ahvenc"
     private const val GCM_IV_LEN = 12
     private const val GCM_TAG_BITS = 128
-    private const val PBKDF2_ITERS = 15_000
+    private const val PBKDF2_ITERS = 120_000
     const val MAX_FAILED_ATTEMPTS = 5
     const val LOCKOUT_DURATION_MS = 30_000L
 
@@ -67,11 +69,14 @@ object VaultManager {
             val actual = pbkdf2(inputPin, salt, iters)
             MessageDigest.isEqual(actual, expected)
         } else {
-            // Legacy SHA-256 compatibility
+            // Legacy SHA-256 compatibility with constant-time comparison
             val legacy = MessageDigest.getInstance("SHA-256")
                 .digest("abuhaiba_vault:$inputPin".toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
-            legacy == storedHash
+            MessageDigest.isEqual(
+                legacy.toByteArray(Charsets.UTF_8),
+                storedHash.toByteArray(Charsets.UTF_8)
+            )
         }
     }
 
@@ -98,23 +103,31 @@ object VaultManager {
     }
 
     private fun encryptStreamToFile(input: java.io.InputStream, dest: File) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
-        val iv = cipher.iv
-        dest.outputStream().use { rawOut ->
-            rawOut.write(iv)
-            CipherOutputStream(rawOut, cipher).use { encOut ->
-                input.copyTo(encOut)
+        val tmp = File(dest.parentFile, "${dest.name}.tmp")
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            val iv = cipher.iv
+            tmp.outputStream().use { rawOut ->
+                rawOut.write(iv)
+                CipherOutputStream(rawOut, cipher).use { encOut ->
+                    input.copyTo(encOut)
+                }
             }
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
         }
     }
 
     private fun decryptFileToStream(src: File, output: java.io.OutputStream) {
         src.inputStream().use { rawIn ->
             val iv = ByteArray(GCM_IV_LEN)
-            if (rawIn.read(iv) != GCM_IV_LEN) {
-                throw IllegalStateException("بيانات الملف المشفّر غير صالحة")
-            }
+            DataInputStream(rawIn).readFully(iv)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             CipherInputStream(rawIn, cipher).use { decIn ->
@@ -138,7 +151,7 @@ object VaultManager {
     suspend fun listVaultItems(context: Context): List<VaultItem> = withContext(Dispatchers.IO) {
         val dir = vaultDir(context)
         dir.listFiles().orEmpty()
-            .filter { it.isFile && !it.name.startsWith(".") }
+            .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".tmp") }
             .sortedByDescending { it.lastModified() }
             .map { file ->
                 val cleanName = logicalFileName(file.name)
@@ -158,7 +171,7 @@ object VaultManager {
             runCatching {
                 val src = File(sourcePath)
                 if (!src.exists()) throw IllegalStateException("الملف غير موجود")
-                val cleanName = "${FormatUtils.sanitizeFileName(src.nameWithoutExtension)}_${System.currentTimeMillis() % 10000}.${src.extension}"
+                val cleanName = "${FormatUtils.sanitizeFileName(src.nameWithoutExtension)}_${UUID.randomUUID().toString().take(8)}.${src.extension}"
                 val encryptedDest = File(vaultDir(context), "$cleanName$ENC_SUFFIX")
                 src.inputStream().use { input ->
                     encryptStreamToFile(input, encryptedDest)
@@ -210,10 +223,20 @@ object VaultManager {
                     "AbuHaibaSaver/$sub"
                 ).apply { mkdirs() }
                 val dest = File(destDir, logicalFileName(item.fileName))
-                if (src.name.endsWith(ENC_SUFFIX)) {
-                    dest.outputStream().use { out -> decryptFileToStream(src, out) }
-                } else {
-                    src.copyTo(dest, overwrite = true)
+                val tmp = File(destDir, ".${dest.name}.tmp")
+                try {
+                    if (src.name.endsWith(ENC_SUFFIX)) {
+                        tmp.outputStream().use { out -> decryptFileToStream(src, out) }
+                    } else {
+                        src.copyTo(tmp, overwrite = true)
+                    }
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                } catch (t: Throwable) {
+                    tmp.delete()
+                    throw t
                 }
                 src.delete()
                 MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), null, null)
