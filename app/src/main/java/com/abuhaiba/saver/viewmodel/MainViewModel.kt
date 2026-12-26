@@ -13,6 +13,7 @@ import com.abuhaiba.saver.data.AudioFormat
 import com.abuhaiba.saver.data.AudioOutputFormat
 import com.abuhaiba.saver.data.AudioPlaylist
 import com.abuhaiba.saver.data.ConverterMode
+import com.abuhaiba.saver.data.DownloadStatus
 import com.abuhaiba.saver.data.DownloadTask
 import com.abuhaiba.saver.data.HistoryItem
 import com.abuhaiba.saver.data.ImageOutputFormat
