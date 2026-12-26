@@ -128,6 +128,16 @@ fun DownloadsScreen(
                 style = MaterialTheme.typography.headlineMedium
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val failedTasks = if (selectedTab == 0) {
+                    tasks.filter {
+                        it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED
+                    }
+                } else emptyList()
+                if (selectedTab == 0 && failedTasks.isNotEmpty()) {
+                    TextButton(onClick = { failedTasks.forEach { onRetryTask(it.id) } }) {
+                        Text("إعادة الفاشل (${failedTasks.size})", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 if (selectedTab == 0 && activeCount > 1) {
                     TextButton(onClick = onCancelAllTasks) {
                         Text("إلغاء الكل", color = MaterialTheme.colorScheme.error)

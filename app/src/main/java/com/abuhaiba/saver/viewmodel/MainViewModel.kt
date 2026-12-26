@@ -488,6 +488,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelTask(taskId: String) = coordinator.cancel(taskId)
     fun cancelAllTasks() = coordinator.cancelAll()
     fun retryTask(taskId: String) = coordinator.retry(taskId)
+    fun retryAllFailed() {
+        val failedIds = coordinator.tasks.value
+            .filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED }
+            .map { it.id }
+        if (failedIds.isEmpty()) {
+            emitToast("لا توجد تنزيلات فاشلة لإعادة المحاولة")
+            return
+        }
+        failedIds.forEach { coordinator.retry(it) }
+        emitToast("تمت إعادة محاولة ${failedIds.size} تنزيل")
+    }
     fun removeTask(taskId: String) = coordinator.removeTask(taskId)
     fun clearFinishedTasks() = coordinator.clearFinished()
 
