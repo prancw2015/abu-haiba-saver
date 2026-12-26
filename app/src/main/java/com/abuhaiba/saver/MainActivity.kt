@@ -328,6 +328,7 @@ private fun AbuHaibaSaverRoot(
                     onDismissInfo = viewModel::dismissFetchedInfo,
                     onRecentLinkClick = viewModel::selectRecentLink,
                     onRemoveRecentLink = viewModel::removeRecentLink,
+                    onClearRecentLinks = viewModel::clearRecentLinks,
                     onNavigateToWhatsApp = { currentTab = AppTab.WHATSAPP },
                     onNavigateToDownloads = { currentTab = AppTab.DOWNLOADS }
                 )

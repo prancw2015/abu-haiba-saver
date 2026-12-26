@@ -293,6 +293,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeRecentLink(url: String) = repository.removeRecentLink(url)
 
+    fun clearRecentLinks() {
+        repository.clearRecentLinks()
+        emitToast("تم حذف جميع الروابط الأخيرة")
+    }
+
     fun fetchMediaInfo(overrideUrl: String? = null) {
         val raw = overrideUrl ?: _homeState.value.urlInput
         val url = PlatformDetector.extractFirstUrl(raw) ?: raw.trim()

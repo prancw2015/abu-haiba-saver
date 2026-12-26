@@ -21,8 +21,8 @@ android {
         applicationId = "com.abuhaiba.saver"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.7.0"
+        versionCode = 11
+        versionName = "2.7.1"
 
         vectorDrawables {
             useSupportLibrary = true
