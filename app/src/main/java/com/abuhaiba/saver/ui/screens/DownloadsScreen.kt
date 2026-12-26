@@ -68,6 +68,12 @@ import com.abuhaiba.saver.data.DownloadStatus
 import com.abuhaiba.saver.data.DownloadTask
 import com.abuhaiba.saver.data.FormatUtils
 import com.abuhaiba.saver.data.HistoryItem
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Transform
+import com.abuhaiba.saver.data.ConverterMode
+import com.abuhaiba.saver.engine.YtDlpEngine
 import com.abuhaiba.saver.data.MediaMode
 import com.abuhaiba.saver.data.SocialPlatform
 import com.abuhaiba.saver.engine.MediaSaverUtils
@@ -81,11 +87,15 @@ fun DownloadsScreen(
     history: List<HistoryItem>,
     onStartTaskNow: (String) -> Unit,
     onCancelTask: (String) -> Unit,
+    onCancelAllTasks: () -> Unit,
     onRetryTask: (String) -> Unit,
     onRemoveTask: (String) -> Unit,
     onClearFinishedTasks: () -> Unit,
     onRedownloadHistory: (HistoryItem) -> Unit,
-    onDeleteHistory: (String) -> Unit
+    onDeleteHistory: (String) -> Unit,
+    onOpenLoginForPlatform: (SocialPlatform?) -> Unit,
+    onSendToConverter: (String, ConverterMode) -> Unit,
+    onOpenStudio: () -> Unit
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -117,20 +127,27 @@ fun DownloadsScreen(
                 text = "التنزيلات والسجل",
                 style = MaterialTheme.typography.headlineMedium
             )
-            if (selectedTab == 0 && tasks.any {
-                    it.status == DownloadStatus.COMPLETED ||
-                        it.status == DownloadStatus.CANCELLED ||
-                        it.status == DownloadStatus.FAILED
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedTab == 0 && activeCount > 1) {
+                    TextButton(onClick = onCancelAllTasks) {
+                        Text("إلغاء الكل", color = MaterialTheme.colorScheme.error)
+                    }
                 }
-            ) {
-                TextButton(onClick = onClearFinishedTasks) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("تنظيف")
+                if (selectedTab == 0 && tasks.any {
+                        it.status == DownloadStatus.COMPLETED ||
+                            it.status == DownloadStatus.CANCELLED ||
+                            it.status == DownloadStatus.FAILED
+                    }
+                ) {
+                    TextButton(onClick = onClearFinishedTasks) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("تنظيف")
+                    }
                 }
             }
         }
@@ -190,7 +207,22 @@ fun DownloadsScreen(
                             },
                             onShare = {
                                 task.outputPath?.let { MediaSaverUtils.shareFile(context, it) }
-                            }
+                            },
+                            onSendViaSender = {
+                                task.outputPath?.let { MediaSaverUtils.shareViaAbuHaibaSender(context, it) }
+                            },
+                            onConvert = {
+                                task.outputPath?.let { p ->
+                                    val cMode = when (task.mode) {
+                                        MediaMode.VIDEO -> ConverterMode.VIDEO
+                                        MediaMode.AUDIO -> ConverterMode.AUDIO
+                                        MediaMode.IMAGES -> ConverterMode.IMAGE
+                                    }
+                                    onSendToConverter(p, cMode)
+                                }
+                            },
+                            onOpenStudio = onOpenStudio,
+                            onOpenLogin = { p -> onOpenLoginForPlatform(p) }
                         )
                     }
                 }
@@ -286,6 +318,21 @@ fun DownloadsScreen(
                                         MediaSaverUtils.shareFile(context, item.filePath)
                                     }
                                 },
+                                onSendViaSender = {
+                                    if (item.filePath.isNotBlank()) {
+                                        MediaSaverUtils.shareViaAbuHaibaSender(context, item.filePath)
+                                    }
+                                },
+                                onConvert = {
+                                    if (item.filePath.isNotBlank()) {
+                                        val cMode = when (item.mode) {
+                                            MediaMode.VIDEO -> ConverterMode.VIDEO
+                                            MediaMode.AUDIO -> ConverterMode.AUDIO
+                                            MediaMode.IMAGES -> ConverterMode.IMAGE
+                                        }
+                                        onSendToConverter(item.filePath, cMode)
+                                    }
+                                },
                                 onCopyLink = {
                                     MediaSaverUtils.copyToClipboard(context, item.url)
                                 },
@@ -308,16 +355,23 @@ private fun DownloadTaskCard(
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     onOpen: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onSendViaSender: () -> Unit,
+    onConvert: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onOpenLogin: (SocialPlatform) -> Unit
 ) {
     val statusColor = when (task.status) {
         DownloadStatus.COMPLETED -> EmeraldPrimary
         DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
         DownloadStatus.CANCELLED -> Color(0xFF94A3B8)
-        DownloadStatus.MERGING -> Color(0xFF6366F1)
+        DownloadStatus.MERGING -> Color(0xFF0284C7)
         DownloadStatus.SCHEDULED, DownloadStatus.WAITING_WIFI -> Color(0xFFF59E0B)
         else -> MaterialTheme.colorScheme.primary
     }
+    val loginPlatform = if (task.status == DownloadStatus.FAILED) {
+        YtDlpEngine.detectLoginPlatform(task.errorMessage, task.url)
+    } else null
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -474,6 +528,19 @@ private fun DownloadTaskCard(
                                     tint = EmeraldPrimary
                                 )
                             }
+                            IconButton(onClick = onSendViaSender) {
+                                Icon(
+                                    Icons.Rounded.Send,
+                                    contentDescription = "إرسال عبر Abu Haiba Sender",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = onConvert) {
+                                Icon(
+                                    Icons.Rounded.Transform,
+                                    contentDescription = "تحويل الصيغة"
+                                )
+                            }
                             IconButton(onClick = onShare) {
                                 Icon(Icons.Rounded.Share, contentDescription = "مشاركة")
                             }
@@ -493,6 +560,22 @@ private fun DownloadTaskCard(
                     }
                 }
             }
+
+            if (loginPlatform != null) {
+                TextButton(onClick = { onOpenLogin(loginPlatform) }) {
+                    Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("سجّل الدخول إلى ${loginPlatform.displayNameAr}")
+                }
+            } else if (task.status == DownloadStatus.COMPLETED && task.mode != MediaMode.IMAGES) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onOpenStudio) {
+                        Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("قص / نغمة")
+                    }
+                }
+            }
         }
     }
 }
@@ -502,6 +585,8 @@ private fun HistoryItemCard(
     item: HistoryItem,
     onOpen: () -> Unit,
     onShare: () -> Unit,
+    onSendViaSender: () -> Unit,
+    onConvert: () -> Unit,
     onCopyLink: () -> Unit,
     onRedownload: () -> Unit,
     onDelete: () -> Unit
@@ -582,6 +667,21 @@ private fun HistoryItemCard(
                         contentDescription = "فتح",
                         tint = EmeraldPrimary,
                         modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onSendViaSender) {
+                    Icon(
+                        Icons.Rounded.Send,
+                        contentDescription = "إرسال عبر Abu Haiba Sender",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                IconButton(onClick = onConvert) {
+                    Icon(
+                        Icons.Rounded.Transform,
+                        contentDescription = "تحويل الصيغة",
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 IconButton(onClick = onShare) {

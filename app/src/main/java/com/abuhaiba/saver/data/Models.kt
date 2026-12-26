@@ -104,6 +104,7 @@ enum class AudioBitrate(val kbps: String, val labelAr: String) {
 enum class ThemeMode(val labelAr: String) {
     DARK("داكن"),
     LIGHT("فاتح"),
+    SCHEDULED("حسب الوقت"),
     SYSTEM("تلقائي")
 }
 
@@ -214,13 +215,18 @@ data class AppSettings(
     val downloadSubtitles: Boolean = false,
     val sponsorBlockEnabled: Boolean = false,
     val wifiOnly: Boolean = false,
+    val organizeByPlatform: Boolean = false,
     val useCookies: Boolean = true,
     val cookiesCount: Int = 0,
     val vaultPinHash: String? = null,
     val vaultBiometricEnabled: Boolean = true,
+    val vaultFailedAttempts: Int = 0,
+    val vaultLockoutUntilMs: Long = 0L,
     val maxConcurrentDownloads: Int = 2,
     val whatsappTreeUri: String? = null,
     val whatsappBusinessTreeUri: String? = null,
+    val pendingUpdateApkPath: String? = null,
+    val pendingUpdateVersion: String? = null,
     val ytDlpVersionLabel: String = "مدمج (جاهز)"
 )
 
@@ -258,6 +264,13 @@ enum class ConverterMode(val labelAr: String) {
     IMAGE("صور")
 }
 
+enum class VideoCompressPreset(val labelAr: String, val targetSizeMb: Int?, val crf: Int?) {
+    ORIGINAL("أصلي", null, 23),
+    BALANCED("متوازن", null, 27),
+    WHATSAPP_16MB("واتساب 16MB", 15, null),
+    TELEGRAM_50MB("تيليجرام 50MB", 48, null)
+}
+
 enum class VideoOutputFormat(val ext: String, val label: String) {
     MP4("mp4", "MP4"),
     MKV("mkv", "MKV"),
@@ -290,7 +303,20 @@ enum class CookieSitePreset(val titleAr: String, val url: String, val desktopUrl
     YOUTUBE("يوتيوب", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F", "https://www.youtube.com/account", SocialPlatform.YOUTUBE),
     TIKTOK("تيك توك", "https://www.tiktok.com/login", "https://www.tiktok.com/login", SocialPlatform.TIKTOK),
     X_TWITTER("إكس (تويتر)", "https://x.com/i/flow/login", "https://x.com/i/flow/login", SocialPlatform.X_TWITTER),
-    REDDIT("ريديت", "https://www.reddit.com/login/", "https://old.reddit.com/login/", SocialPlatform.REDDIT)
+    REDDIT("ريديت", "https://www.reddit.com/login/", "https://old.reddit.com/login/", SocialPlatform.REDDIT);
+
+    companion object {
+        fun forPlatform(platform: SocialPlatform?): CookieSitePreset = when (platform) {
+            SocialPlatform.FACEBOOK -> FACEBOOK
+            SocialPlatform.INSTAGRAM -> INSTAGRAM
+            SocialPlatform.THREADS -> THREADS
+            SocialPlatform.YOUTUBE -> YOUTUBE
+            SocialPlatform.TIKTOK -> TIKTOK
+            SocialPlatform.X_TWITTER -> X_TWITTER
+            SocialPlatform.REDDIT -> REDDIT
+            else -> INSTAGRAM
+        }
+    }
 }
 
 data class VaultItem(

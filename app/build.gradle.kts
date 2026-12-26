@@ -21,8 +21,8 @@ android {
         applicationId = "com.abuhaiba.saver"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.4.0"
+        versionCode = 7
+        versionName = "2.5.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -76,6 +76,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    androidResources {
+        noCompress += listOf("ttf", "otf")
     }
 
     packaging {

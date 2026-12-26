@@ -15,6 +15,7 @@ class AppRepository(context: Context) {
     private val gson = Gson()
     private val historyFile = File(appContext.filesDir, "download_history.json")
     private val recentLinksFile = File(appContext.filesDir, "recent_links.json")
+    private val pendingTasksFile = File(appContext.filesDir, "pending_tasks.json")
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -66,6 +67,42 @@ class AppRepository(context: Context) {
     fun clearRecentLinks() {
         _recentLinks.value = emptyList()
         saveRecentLinks(emptyList())
+    }
+
+    fun loadPendingTasks(): List<DownloadTask> {
+        if (!pendingTasksFile.exists()) return emptyList()
+        return runCatching {
+            val type = object : TypeToken<List<DownloadTask>>() {}.type
+            gson.fromJson<List<DownloadTask>>(pendingTasksFile.readText(), type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    fun savePendingTasks(tasks: List<DownloadTask>) {
+        runCatching {
+            val persistable = tasks.filter {
+                it.status == DownloadStatus.QUEUED ||
+                    it.status == DownloadStatus.SCHEDULED ||
+                    it.status == DownloadStatus.WAITING_WIFI ||
+                    it.status == DownloadStatus.DOWNLOADING ||
+                    it.status == DownloadStatus.MERGING
+            }.map { task ->
+                if (task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.MERGING) {
+                    task.copy(
+                        status = DownloadStatus.QUEUED,
+                        progress = 0f,
+                        etaSeconds = -1L,
+                        statusDetail = "بانتظار الاستكمال بعد إعادة التشغيل..."
+                    )
+                } else {
+                    task
+                }
+            }
+            if (persistable.isEmpty()) {
+                pendingTasksFile.delete()
+            } else {
+                pendingTasksFile.writeText(gson.toJson(persistable))
+            }
+        }
     }
 
     private fun loadSettings(): AppSettings {

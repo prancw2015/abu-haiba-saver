@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.media.RingtoneManager
@@ -17,11 +19,14 @@ import com.abuhaiba.saver.data.AudioBitrate
 import com.abuhaiba.saver.data.AudioOutputFormat
 import com.abuhaiba.saver.data.FormatUtils
 import com.abuhaiba.saver.data.VideoOutputFormat
-import com.yausername.ffmpeg.FFmpeg
+import com.abuhaiba.saver.engine.FfmpegRunner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sin
 
 enum class StudioMode(val labelAr: String) {
     RINGTONE("صانع النغمات"),
@@ -48,6 +53,8 @@ data class StudioMediaInfo(
 
 object RingtoneStudioEngine {
 
+    private const val RUNNER_KEY = "ringtone_studio"
+
     val ringtonesDir: File
         get() = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
@@ -60,19 +67,8 @@ object RingtoneStudioEngine {
             "AbuHaibaSaver/Edited"
         ).apply { mkdirs() }
 
-    private fun ffmpegBinary(context: Context): File =
-        File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-
-    private fun ffmpegEnv(context: Context): Map<String, String> {
-        val packagesDir = File(context.noBackupFilesDir, "youtubedl-android/packages")
-        val ffmpegLib = File(packagesDir, "ffmpeg/usr/lib").absolutePath
-        val pythonLib = File(packagesDir, "python/usr/lib").absolutePath
-        val nativeLib = context.applicationInfo.nativeLibraryDir
-        val existing = System.getenv("LD_LIBRARY_PATH").orEmpty()
-        val combined = listOf(ffmpegLib, pythonLib, nativeLib, existing)
-            .filter { it.isNotBlank() }
-            .joinToString(":")
-        return mapOf("LD_LIBRARY_PATH" to combined)
+    fun cancelCurrent() {
+        FfmpegRunner.cancel(RUNNER_KEY)
     }
 
     suspend fun copyAndProbeUri(context: Context, uri: Uri, fallbackExt: String = "mp4"): Result<StudioMediaInfo> =
@@ -124,6 +120,72 @@ object RingtoneStudioEngine {
         }
     }
 
+    /**
+     * Fast waveform envelope sampling using MediaExtractor packet byte energy
+     * (never decodes whole PCM stream, instant on long videos/audio, safe fallback).
+     */
+    suspend fun extractWaveformAmplitudes(file: File, bars: Int = 56): List<Float> =
+        withContext(Dispatchers.IO) {
+            val safeBars = bars.coerceIn(16, 120)
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(file.absolutePath)
+                var audioTrack = -1
+                var durationUs = 0L
+                for (i in 0 until extractor.trackCount) {
+                    val fmt = extractor.getTrackFormat(i)
+                    val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("audio/")) {
+                        audioTrack = i
+                        durationUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                            fmt.getLong(MediaFormat.KEY_DURATION)
+                        } else 0L
+                        break
+                    }
+                }
+                if (audioTrack < 0 || durationUs <= 0L) {
+                    return@withContext defaultWaveform(file.name, safeBars)
+                }
+                extractor.selectTrack(audioTrack)
+                val buffer = ByteBuffer.allocate(16 * 1024)
+                val energies = FloatArray(safeBars)
+                val stepUs = (durationUs / safeBars).coerceAtLeast(1L)
+
+                for (i in 0 until safeBars) {
+                    val targetUs = i * stepUs
+                    extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                    buffer.clear()
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size > 0) {
+                        var sum = 0L
+                        val step = (size / 64).coerceAtLeast(1)
+                        var count = 0
+                        var idx = 0
+                        while (idx < size) {
+                            sum += abs(buffer.get(idx).toInt())
+                            count++
+                            idx += step
+                        }
+                        energies[i] = if (count > 0) sum.toFloat() / count.toFloat() else 0f
+                    }
+                }
+                val maxVal = energies.maxOrNull()?.takeIf { it > 1f } ?: 1f
+                energies.map { (it / maxVal).coerceIn(0.14f, 1f) }
+            } catch (_: Throwable) {
+                defaultWaveform(file.name, safeBars)
+            } finally {
+                runCatching { extractor.release() }
+            }
+        }
+
+    private fun defaultWaveform(seed: String, bars: Int): List<Float> {
+        val offset = seed.hashCode().and(0xFF) * 0.1f
+        return List(bars) { idx ->
+            val v = 0.35f + 0.45f * abs(sin((idx * 0.45f + offset).toDouble())).toFloat()
+            v.coerceIn(0.18f, 0.95f)
+        }
+    }
+
     suspend fun exportAudioOrRingtone(
         context: Context,
         inputFile: File,
@@ -139,7 +201,6 @@ object RingtoneStudioEngine {
         onProgress: (Float, String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            FFmpeg.getInstance().init(context.applicationContext)
             val safeStart = startMs.coerceAtLeast(0L)
             val clipDurationMs = (endMs - safeStart).coerceAtLeast(500L)
             val clipDurationSec = clipDurationMs / 1000.0
@@ -152,7 +213,7 @@ object RingtoneStudioEngine {
             val outFile = File(folder, "${cleanBase}_${suffix}_${System.currentTimeMillis() % 10000}.${outputFormat.ext}")
 
             val args = mutableListOf(
-                ffmpegBinary(context).absolutePath,
+                FfmpegRunner.ffmpegBinary(context).absolutePath,
                 "-y",
                 "-ss", formatFfmpegTime(safeStart),
                 "-i", inputFile.absolutePath,
@@ -160,10 +221,9 @@ object RingtoneStudioEngine {
                 "-vn"
             )
 
-            // Build audio filters (volume + fade in / out)
             val filters = mutableListOf<String>()
             val clampedVol = volumeFactor.coerceIn(0.3f, 2.5f)
-            if (kotlin.math.abs(clampedVol - 1.0f) > 0.04f) {
+            if (abs(clampedVol - 1.0f) > 0.04f) {
                 filters.add(String.format(Locale.US, "volume=%.2f", clampedVol))
             }
             val fadeDur = minOf(1.5, clipDurationSec / 3.0).coerceAtLeast(0.25)
@@ -188,7 +248,7 @@ object RingtoneStudioEngine {
             }
             args.add(outFile.absolutePath)
 
-            runFfmpeg(context, args, clipDurationMs, onProgress)
+            FfmpegRunner.run(context, RUNNER_KEY, args, clipDurationMs, "جاري المعالجة...", onProgress)
             if (!outFile.exists() || outFile.length() == 0L) {
                 throw IllegalStateException("لم يتم إنشاء الملف الصوتي")
             }
@@ -209,7 +269,6 @@ object RingtoneStudioEngine {
         onProgress: (Float, String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            FFmpeg.getInstance().init(context.applicationContext)
             val safeStart = startMs.coerceAtLeast(0L)
             val clipDurationMs = (endMs - safeStart).coerceAtLeast(500L)
             val clipDurationSec = clipDurationMs / 1000.0
@@ -223,7 +282,7 @@ object RingtoneStudioEngine {
                 (outputFormat == VideoOutputFormat.MP4 || outputFormat == VideoOutputFormat.MKV || outputFormat == VideoOutputFormat.MOV)
 
             val args = mutableListOf(
-                ffmpegBinary(context).absolutePath,
+                FfmpegRunner.ffmpegBinary(context).absolutePath,
                 "-y",
                 "-ss", formatFfmpegTime(safeStart),
                 "-i", inputFile.absolutePath,
@@ -255,12 +314,12 @@ object RingtoneStudioEngine {
             args.add(outFile.absolutePath)
 
             try {
-                runFfmpeg(context, args, clipDurationMs, onProgress)
+                FfmpegRunner.run(context, RUNNER_KEY, args, clipDurationMs, "جاري القص...", onProgress)
             } catch (e: Exception) {
-                // Automatic safe fallback if fast stream copy fails due to incompatible input codec
+                if (e.message?.contains("إلغاء") == true) throw e
                 if (canStreamCopy) {
                     val fallbackArgs = mutableListOf(
-                        ffmpegBinary(context).absolutePath,
+                        FfmpegRunner.ffmpegBinary(context).absolutePath,
                         "-y",
                         "-ss", formatFfmpegTime(safeStart),
                         "-i", inputFile.absolutePath,
@@ -269,7 +328,7 @@ object RingtoneStudioEngine {
                         "-c:a", "aac", "-b:a", "192k",
                         outFile.absolutePath
                     )
-                    runFfmpeg(context, fallbackArgs, clipDurationMs, onProgress)
+                    FfmpegRunner.run(context, RUNNER_KEY, fallbackArgs, clipDurationMs, "جاري إعادة الترميز...", onProgress)
                 } else {
                     throw e
                 }
@@ -283,10 +342,6 @@ object RingtoneStudioEngine {
         }
     }
 
-    /**
-     * Inserts the audio file into Android MediaStore with RINGTONE/NOTIFICATION/ALARM flags
-     * and sets it as the system default tone (prompts WRITE_SETTINGS permission if needed).
-     */
     fun applyAsSystemTone(context: Context, file: File, toneType: ToneType): Result<Boolean> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(context)) {
             runCatching {
@@ -349,39 +404,6 @@ object RingtoneStudioEngine {
             RingtoneManager.setActualDefaultRingtoneUri(context, toneType.ringtoneManagerType, targetUri)
             true
         }
-    }
-
-    private fun runFfmpeg(
-        context: Context,
-        args: List<String>,
-        durationMs: Long,
-        onProgress: (Float, String) -> Unit
-    ) {
-        val pb = ProcessBuilder(args).redirectErrorStream(true)
-        pb.environment().putAll(ffmpegEnv(context))
-        val process = pb.start()
-        val timeRegex = Regex("time=(\\d{2}):(\\d{2}):(\\d{2})\\.(\\d{2})")
-        val tailLog = StringBuilder()
-
-        process.inputStream.bufferedReader().useLines { lines ->
-            lines.forEach { line ->
-                if (tailLog.length > 1000) tailLog.delete(0, 400)
-                tailLog.appendLine(line)
-                val match = timeRegex.find(line)
-                if (match != null && durationMs > 0L) {
-                    val (hh, mm, ss, cs) = match.destructured
-                    val currentMs = (hh.toLong() * 3600 + mm.toLong() * 60 + ss.toLong()) * 1000 + cs.toLong() * 10
-                    val pct = (currentMs.toFloat() / durationMs.toFloat() * 100f).coerceIn(1f, 99f)
-                    onProgress(pct, "${pct.toInt()}% • جاري المعالجة...")
-                }
-            }
-        }
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
-            val hint = tailLog.toString().lineSequence().lastOrNull { it.isNotBlank() } ?: "Exit $exitCode"
-            throw IllegalStateException("فشلت المعالجة: $hint")
-        }
-        onProgress(100f, "اكتملت المعالجة 100%")
     }
 
     fun formatFfmpegTime(ms: Long): String {

@@ -74,10 +74,10 @@ fun ToolsHubScreen(
         item {
             ToolFeatureCard(
                 title = "استوديو النغمات والقص",
-                subtitle = "صنع نغمات الرنين (مع معاينة وتدرج ناعم Fade وتعيين كنغمة رنين/إشعار/منبّه) + قص الفيديوهات والصوتيات وحفظها بصيغ متعددة.",
-                badge = "جديد ★",
+                subtitle = "صنع نغمات الرنين (مع موجة صوتية تفاعلية وتدرج Fade وتعيين مباشر) + قص الفيديوهات والصوتيات وحفظها بصيغ متعددة.",
+                badge = "جديد",
                 icon = Icons.Rounded.NotificationsActive,
-                gradient = listOf(Color(0xFF0EA5E9), Color(0xFF0284C7)),
+                gradient = listOf(Color(0xFF0D9488), Color(0xFF14B8A6)),
                 onClick = { onOpenTool(ToolDestination.STUDIO) }
             )
         }
@@ -85,10 +85,10 @@ fun ToolsHubScreen(
         item {
             ToolFeatureCard(
                 title = "محوّل الصيغ الشامل",
-                subtitle = "تحويل الفيديو (MP4 / MKV / WEBM / MOV / GIF)، الصوت (MP3 / M4A / WAV / FLAC / OPUS)، والصور (JPG / PNG / WEBP) مع قص الجودة والحجم.",
-                badge = "FFmpeg + الصور",
+                subtitle = "تحويل الفيديو (MP4 / MKV / WEBM / MOV / GIF) مع ضغط ذكي لواتساب/تيليجرام وكتم الصوت، الصوت والصور.",
+                badge = "FFmpeg + ضغط",
                 icon = Icons.Rounded.Transform,
-                gradient = listOf(Color(0xFF059669), Color(0xFF10B981)),
+                gradient = listOf(Color(0xFF0F766E), Color(0xFF0D9488)),
                 onClick = { onOpenTool(ToolDestination.CONVERTER) }
             )
         }
@@ -99,7 +99,7 @@ fun ToolsHubScreen(
                 subtitle = "تصفح الفيديوهات والصوتيات والصور المحفوظة مع مشغل صوت مدمج وإنشاء قوائم تشغيل صوتية مخصصة.",
                 badge = "$libraryCount ملف",
                 icon = Icons.Rounded.LibraryMusic,
-                gradient = listOf(Color(0xFF4F46E5), Color(0xFF6366F1)),
+                gradient = listOf(Color(0xFF0284C7), Color(0xFF0EA5E9)),
                 onClick = { onOpenTool(ToolDestination.LIBRARY) }
             )
         }
@@ -107,10 +107,10 @@ fun ToolsHubScreen(
         item {
             ToolFeatureCard(
                 title = "الخزنة السرية (Vault)",
-                subtitle = "مجلد خاص مخفي عن المعرض العام ومؤمّن برمز PIN وبصمة الإصبع لحفظ الفيديوهات والحالات الحساسة.",
-                badge = if (settings.vaultPinHash != null) "مؤمّنة" else "إعداد القفل",
+                subtitle = "مجلد خاص مشفّر (AES-256) ومخفي عن المعرض العام ومؤمّن برمز PIN وبصمة الإصبع.",
+                badge = if (settings.vaultPinHash != null) "مشفّرة" else "إعداد القفل",
                 icon = Icons.Rounded.Lock,
-                gradient = listOf(Color(0xFFBE123C), Color(0xFFF43F5E)),
+                gradient = listOf(Color(0xFF334155), Color(0xFF475569)),
                 onClick = { onOpenTool(ToolDestination.VAULT) }
             )
         }
@@ -118,10 +118,10 @@ fun ToolsHubScreen(
         item {
             ToolFeatureCard(
                 title = "تسجيل الدخول والكوكيز",
-                subtitle = "متصفح داخلي لاستخراج Cookies تلقائياً من إنستغرام وفيسبوك وثريدز ويوتيوب لتنزيل القصص والمنشورات الخاصة.",
+                subtitle = "متصفح داخلي محدّث مع دعم نوافذ OAuth/2FA واستيراد ملفات الكوكيز لتنزيل القصص والمنشورات الخاصة.",
                 badge = if (settings.cookiesCount > 0) "${settings.cookiesCount} كوكيز" else "غير متصل",
                 icon = Icons.Rounded.Cookie,
-                gradient = listOf(Color(0xFFD97706), Color(0xFFF59E0B)),
+                gradient = listOf(Color(0xFF0D9488), Color(0xFF0284C7)),
                 onClick = { onOpenTool(ToolDestination.COOKIES) }
             )
         }

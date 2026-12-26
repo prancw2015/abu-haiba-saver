@@ -10,14 +10,22 @@ object PlatformDetector {
         Pattern.CASE_INSENSITIVE
     )
 
-    fun extractFirstUrl(rawText: String?): String? {
-        if (rawText.isNullOrBlank()) return null
+    fun extractFirstUrl(rawText: String?): String? =
+        extractAllUrls(rawText).firstOrNull()
+
+    fun extractAllUrls(rawText: String?): List<String> {
+        if (rawText.isNullOrBlank()) return emptyList()
         val matcher = urlPattern.matcher(rawText.trim())
-        return if (matcher.find()) {
-            matcher.group(1)?.trimEnd('.', ',', ')', ']', '>', '"', '\'')
-        } else {
-            null
+        val found = linkedSetOf<String>()
+        while (matcher.find()) {
+            val cleaned = matcher.group(1)
+                ?.trimEnd('.', ',', ')', ']', '>', '"', '\'', '؛', '،')
+                ?.trim()
+            if (!cleaned.isNullOrBlank() && isValidUrl(cleaned)) {
+                found.add(cleaned)
+            }
         }
+        return found.toList()
     }
 
     fun isValidUrl(text: String?): Boolean {

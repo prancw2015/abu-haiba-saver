@@ -23,15 +23,19 @@ import com.abuhaiba.saver.data.PlatformDetector
 import com.abuhaiba.saver.data.SocialPlatform
 import com.abuhaiba.saver.data.ThemeMode
 import com.abuhaiba.saver.data.VaultItem
+import com.abuhaiba.saver.data.VideoCompressPreset
 import com.abuhaiba.saver.data.VideoOutputFormat
 import com.abuhaiba.saver.data.VideoQualityPreset
 import com.abuhaiba.saver.data.WhatsAppStatusItem
 import com.abuhaiba.saver.BuildConfig
 import com.abuhaiba.saver.engine.EngineState
 import com.abuhaiba.saver.engine.MediaSaverUtils
+import com.abuhaiba.saver.engine.YtDlpEngine
 import com.abuhaiba.saver.library.AudioPlayerState
+import com.abuhaiba.saver.service.DownloadForegroundService
 import com.abuhaiba.saver.updater.AppUpdateInfo
 import com.abuhaiba.saver.updater.AppUpdater
+import com.abuhaiba.saver.updater.InstallLaunchResult
 import com.abuhaiba.saver.updater.UpdateCheckState
 import com.abuhaiba.saver.vault.VaultManager
 import com.abuhaiba.saver.whatsapp.WhatsAppStatusManager
@@ -65,7 +69,9 @@ data class HomeUiState(
     val saveToVault: Boolean = false,
     val scheduledAtMillis: Long? = null,
     val selectedPlaylistIds: Set<String> = emptySet(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val errorNeedsLoginPlatform: SocialPlatform? = null,
+    val duplicateWarningUrl: String? = null
 )
 
 data class WhatsAppUiState(
@@ -86,8 +92,11 @@ data class ConverterUiState(
     val mode: ConverterMode = ConverterMode.VIDEO,
     val inputFilePath: String? = null,
     val inputDisplayName: String = "",
+    val inputIsTemp: Boolean = false,
     val videoOutputFormat: VideoOutputFormat = VideoOutputFormat.MP4,
     val videoScaleHeight: Int = 0, // 0 = original
+    val videoCompressPreset: VideoCompressPreset = VideoCompressPreset.ORIGINAL,
+    val muteVideoAudio: Boolean = false,
     val audioOutputFormat: AudioOutputFormat = AudioOutputFormat.MP3,
     val audioBitrate: AudioBitrate = AudioBitrate.B320,
     val imageOutputFormat: ImageOutputFormat = ImageOutputFormat.WEBP,
@@ -179,7 +188,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PlatformDetector.detect(extracted)
         } else null
         _homeState.update {
-            it.copy(urlInput = raw, detectedPlatform = platform, errorMessage = null)
+            it.copy(
+                urlInput = raw,
+                detectedPlatform = platform,
+                errorMessage = null,
+                errorNeedsLoginPlatform = null
+            )
         }
     }
 
@@ -193,7 +207,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 trimEnd = "",
                 scheduledAtMillis = null,
                 selectedPlaylistIds = emptySet(),
-                errorMessage = null
+                errorMessage = null,
+                errorNeedsLoginPlatform = null,
+                duplicateWarningUrl = null
             )
         }
     }
@@ -238,7 +254,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val raw = overrideUrl ?: _homeState.value.urlInput
         val url = PlatformDetector.extractFirstUrl(raw) ?: raw.trim()
         if (!PlatformDetector.isValidUrl(url)) {
-            _homeState.update { it.copy(errorMessage = "من فضلك أدخل رابطاً صحيحاً يبدأ بـ https://") }
+            _homeState.update {
+                it.copy(
+                    errorMessage = "من فضلك أدخل رابطاً صحيحاً يبدأ بـ https://",
+                    errorNeedsLoginPlatform = null
+                )
+            }
             return
         }
         _homeState.update {
@@ -246,7 +267,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 urlInput = url,
                 detectedPlatform = PlatformDetector.detect(url),
                 isFetching = true,
-                errorMessage = null
+                errorMessage = null,
+                errorNeedsLoginPlatform = null
             )
         }
         repository.addRecentLink(url)
@@ -267,24 +289,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         fetchedInfo = info,
                         selectedVideoHeight = defaultHeight,
                         selectedPlaylistIds = info.playlistEntries.map { e -> e.id }.toSet(),
-                        errorMessage = null
+                        errorMessage = null,
+                        errorNeedsLoginPlatform = null
                     )
                 }
             }.onFailure { err ->
+                val msg = err.localizedMessage ?: "تعذر جلب تفاصيل الرابط"
+                val loginPlatform = YtDlpEngine.detectLoginPlatform(msg, url)
                 _homeState.update {
                     it.copy(
                         isFetching = false,
-                        errorMessage = err.localizedMessage ?: "تعذر جلب تفاصيل الرابط"
+                        errorMessage = msg,
+                        errorNeedsLoginPlatform = loginPlatform
                     )
                 }
             }
         }
     }
 
+    fun enqueueBatchUrls(rawText: String) {
+        val urls = PlatformDetector.extractAllUrls(rawText)
+        if (urls.isEmpty()) {
+            emitToast("لم يتم العثور على روابط صالحة")
+            return
+        }
+        val state = _homeState.value
+        val batch = urls.map { u ->
+            val platform = PlatformDetector.detect(u)
+            DownloadTask(
+                id = UUID.randomUUID().toString(),
+                url = u,
+                title = "ميديا من ${platform.displayNameAr}",
+                platform = platform,
+                mode = state.selectedMode,
+                videoHeight = state.selectedVideoHeight,
+                audioFormat = state.selectedAudioFormat,
+                audioBitrate = state.selectedAudioBitrate,
+                downloadSubtitles = state.downloadSubtitles,
+                embedMetadata = state.embedMetadata,
+                watermarkFree = state.watermarkFree,
+                useAria2c = state.useAria2c,
+                sponsorBlock = state.sponsorBlock,
+                saveToVault = state.saveToVault
+            )
+        }
+        coordinator.enqueueAll(batch)
+        emitToast("تمت إضافة ${batch.size} رابط إلى قائمة التنزيل")
+    }
+
     fun dismissFetchedInfo() {
         _homeState.update {
             it.copy(fetchedInfo = null, selectedPlaylistIds = emptySet())
         }
+    }
+
+    fun dismissDuplicateWarning() {
+        _homeState.update { it.copy(duplicateWarningUrl = null) }
+    }
+
+    fun confirmDuplicateDownload() {
+        _homeState.update { it.copy(duplicateWarningUrl = null) }
+        startDownloadFromCurrentState(ignoreDuplicate = true)
     }
 
     fun setMode(mode: MediaMode) = _homeState.update { it.copy(selectedMode = mode) }
@@ -321,7 +386,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startDownloadFromCurrentState() {
+    fun startDownloadFromCurrentState(ignoreDuplicate: Boolean = false) {
         val state = _homeState.value
         val info = state.fetchedInfo
         if (info != null && info.isPlaylist && info.playlistEntries.isNotEmpty()) {
@@ -359,6 +424,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val url = info?.url ?: PlatformDetector.extractFirstUrl(state.urlInput) ?: state.urlInput.trim()
         if (!PlatformDetector.isValidUrl(url)) {
             _homeState.update { it.copy(errorMessage = "أدخل رابطاً صحيحاً أولاً") }
+            return
+        }
+        if (!ignoreDuplicate && coordinator.hasRecentDuplicate(url)) {
+            _homeState.update { it.copy(duplicateWarningUrl = url) }
             return
         }
         val platform = info?.platform ?: PlatformDetector.detect(url)
@@ -417,6 +486,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startTaskNow(taskId: String) = coordinator.startNow(taskId)
     fun cancelTask(taskId: String) = coordinator.cancel(taskId)
+    fun cancelAllTasks() = coordinator.cancelAll()
     fun retryTask(taskId: String) = coordinator.retry(taskId)
     fun removeTask(taskId: String) = coordinator.removeTask(taskId)
     fun clearFinishedTasks() = coordinator.clearFinished()
@@ -512,6 +582,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emitToast("تم استيراد $count سطر كوكيز بنجاح")
     }
 
+    fun onCookiesCountUpdated(count: Int) {
+        repository.updateSettings { it.copy(cookiesCount = count, useCookies = count > 0) }
+    }
+
     fun clearCookies() {
         CookiesManager.clearAllCookies(app)
         repository.updateSettings { it.copy(cookiesCount = 0) }
@@ -537,6 +611,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         inputFilePath = file.absolutePath,
                         inputDisplayName = file.name,
+                        inputIsTemp = true,
                         outputFilePath = null,
                         errorMessage = null
                     )
@@ -558,6 +633,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mode = mode,
                 inputFilePath = path,
                 inputDisplayName = file.name,
+                inputIsTemp = false,
                 outputFilePath = null,
                 errorMessage = null
             )
@@ -566,6 +642,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVideoOutputFormat(f: VideoOutputFormat) = _converterState.update { it.copy(videoOutputFormat = f) }
     fun setVideoScaleHeight(h: Int) = _converterState.update { it.copy(videoScaleHeight = h) }
+    fun setVideoCompressPreset(p: VideoCompressPreset) = _converterState.update { it.copy(videoCompressPreset = p) }
+    fun setMuteVideoAudio(m: Boolean) = _converterState.update { it.copy(muteVideoAudio = m) }
     fun setAudioOutputFormat(f: AudioOutputFormat) = _converterState.update { it.copy(audioOutputFormat = f) }
     fun setConverterAudioBitrate(b: AudioBitrate) = _converterState.update { it.copy(audioBitrate = b) }
     fun setImageOutputFormat(f: ImageOutputFormat) = _converterState.update { it.copy(imageOutputFormat = f) }
@@ -573,6 +651,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setImageMaxWidth(w: Int) = _converterState.update { it.copy(imageMaxWidth = w) }
     fun setConverterTrimStart(s: String) = _converterState.update { it.copy(trimStart = s) }
     fun setConverterTrimEnd(e: String) = _converterState.update { it.copy(trimEnd = e) }
+
+    fun cancelConversion() {
+        MediaConverter.cancelCurrent()
+        _converterState.update {
+            it.copy(isConverting = false, statusText = "تم إلغاء التحويل")
+        }
+    }
 
     fun runConversion() {
         val cs = _converterState.value
@@ -598,7 +683,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     outputFormat = cs.videoOutputFormat,
                     scaleHeight = cs.videoScaleHeight,
                     trimStart = cs.trimStart,
-                    trimEnd = cs.trimEnd
+                    trimEnd = cs.trimEnd,
+                    compressPreset = cs.videoCompressPreset,
+                    muteAudio = cs.muteVideoAudio,
+                    deleteInputAfter = false
                 ) { pct, label ->
                     _converterState.update { it.copy(progress = pct, statusText = label) }
                 }
@@ -609,7 +697,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     outputFormat = cs.audioOutputFormat,
                     bitrate = cs.audioBitrate,
                     trimStart = cs.trimStart,
-                    trimEnd = cs.trimEnd
+                    trimEnd = cs.trimEnd,
+                    deleteInputAfter = false
                 ) { pct, label ->
                     _converterState.update { it.copy(progress = pct, statusText = label) }
                 }
@@ -619,7 +708,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     inputFile = input,
                     outputFormat = cs.imageOutputFormat,
                     qualityPercent = cs.imageQuality,
-                    maxWidthPx = cs.imageMaxWidth
+                    maxWidthPx = cs.imageMaxWidth,
+                    deleteInputAfter = false
                 )
             }
 
@@ -677,22 +767,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- VAULT ----
     fun setVaultPin(newPin: String) {
         val hash = VaultManager.hashPin(newPin)
-        repository.updateSettings { it.copy(vaultPinHash = hash) }
+        repository.updateSettings {
+            it.copy(vaultPinHash = hash, vaultFailedAttempts = 0, vaultLockoutUntilMs = 0L)
+        }
         _isVaultUnlocked.value = true
         refreshVaultItems()
         emitToast("تم تأمين الخزنة برمز PIN بنجاح")
     }
 
+    fun getVaultLockoutRemainingSec(): Int {
+        val until = settings.value.vaultLockoutUntilMs
+        val rem = until - System.currentTimeMillis()
+        return if (rem > 0L) ((rem + 999L) / 1000L).toInt() else 0
+    }
+
     fun unlockVaultWithPin(pin: String): Boolean {
+        val remSec = getVaultLockoutRemainingSec()
+        if (remSec > 0) {
+            emitToast("الخزنة مقفلة مؤقتاً — انتظر $remSec ثانية")
+            return false
+        }
         val ok = VaultManager.verifyPin(pin, settings.value.vaultPinHash)
         if (ok) {
+            repository.updateSettings { it.copy(vaultFailedAttempts = 0, vaultLockoutUntilMs = 0L) }
             _isVaultUnlocked.value = true
             refreshVaultItems()
+        } else {
+            val attempts = settings.value.vaultFailedAttempts + 1
+            if (attempts >= VaultManager.MAX_FAILED_ATTEMPTS) {
+                val lockUntil = System.currentTimeMillis() + VaultManager.LOCKOUT_DURATION_MS
+                repository.updateSettings {
+                    it.copy(vaultFailedAttempts = 0, vaultLockoutUntilMs = lockUntil)
+                }
+                emitToast("محاولات خاطئة متكررة — تم القفل لمدة 30 ثانية")
+            } else {
+                repository.updateSettings { it.copy(vaultFailedAttempts = attempts) }
+            }
         }
         return ok
     }
 
     fun unlockVaultByBiometric() {
+        repository.updateSettings { it.copy(vaultFailedAttempts = 0, vaultLockoutUntilMs = 0L) }
         _isVaultUnlocked.value = true
         refreshVaultItems()
     }
@@ -711,7 +827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             VaultManager.moveFileIntoVault(app, path)
                 .onSuccess {
-                    emitToast("تم نقل الملف إلى الخزنة السرية")
+                    emitToast("تم نقل الملف إلى الخزنة السرية المشفّرة")
                     refreshLibrary()
                     if (_isVaultUnlocked.value) refreshVaultItems()
                 }
@@ -724,7 +840,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val name = "vault_${System.currentTimeMillis()}.mp4"
             VaultManager.importUriIntoVault(app, uri, name)
                 .onSuccess {
-                    emitToast("تم استيراد الملف إلى الخزنة")
+                    emitToast("تم استيراد الملف وتشفيره داخل الخزنة")
                     refreshVaultItems()
                 }
                 .onFailure { err -> emitToast(err.localizedMessage ?: "تعذر الاستيراد") }
@@ -794,14 +910,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_updateState.value is UpdateCheckState.Checking ||
             _updateState.value is UpdateCheckState.Downloading
         ) return
+        if (manual) DownloadForegroundService.resetLastNotifiedUpdate(app)
         viewModelScope.launch {
             _updateState.value = UpdateCheckState.Checking
             AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
                 .onSuccess { info ->
                     if (info != null) {
-                        _updateState.value = UpdateCheckState.Available(info)
-                        if (manual) emitToast("يتوفر تحديث جديد: ${info.versionName}")
+                        val cached = AppUpdater.getCachedVerifiedApk(app, info)
+                        if (cached != null) {
+                            _updateState.value = UpdateCheckState.ReadyToInstall(info, cached)
+                        } else {
+                            _updateState.value = UpdateCheckState.Available(info)
+                        }
+                        if (!manual) {
+                            DownloadForegroundService.showUpdateAvailable(app, info)
+                        } else {
+                            emitToast("يتوفر تحديث جديد: ${info.versionName}")
+                        }
                     } else {
+                        DownloadForegroundService.clearUpdateNotification(app)
+                        repository.updateSettings {
+                            it.copy(pendingUpdateApkPath = null, pendingUpdateVersion = null)
+                        }
                         _updateState.value = UpdateCheckState.UpToDate
                         if (manual) emitToast("لديك أحدث إصدار بالفعل (${BuildConfig.VERSION_NAME})")
                     }
@@ -821,13 +951,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _updateState.value = UpdateCheckState.Downloading(info, 0f, "جاري بدء تنزيل التحديث...")
             AppUpdater.downloadAndInstall(app, info) { pct, detail ->
                 _updateState.value = UpdateCheckState.Downloading(info, pct, detail)
-            }.onSuccess {
-                _updateState.value = UpdateCheckState.Available(info)
-                emitToast("تم تنزيل التحديث، اضغط تثبيت لإتمام العملية")
+            }.onSuccess { (apkFile, launchResult) ->
+                _updateState.value = UpdateCheckState.ReadyToInstall(info, apkFile)
+                if (launchResult == InstallLaunchResult.NEED_PERMISSION) {
+                    repository.updateSettings {
+                        it.copy(pendingUpdateApkPath = apkFile.absolutePath, pendingUpdateVersion = info.versionName)
+                    }
+                } else {
+                    repository.updateSettings {
+                        it.copy(pendingUpdateApkPath = null, pendingUpdateVersion = null)
+                    }
+                    DownloadForegroundService.clearUpdateNotification(app)
+                }
+                emitToast(
+                    when (launchResult) {
+                        InstallLaunchResult.LAUNCHED -> "تم تنزيل التحديث وفتح شاشة التثبيت"
+                        InstallLaunchResult.NEED_PERMISSION -> "اسمح بالتثبيت ثم ارجع — سيفتح تلقائياً"
+                        InstallLaunchResult.FAILED -> "تم تنزيل التحديث — اضغط «تثبيت الآن»"
+                    }
+                )
             }.onFailure { err ->
                 _updateState.value = UpdateCheckState.Error(err.localizedMessage ?: "فشل تنزيل التحديث")
                 emitToast(err.localizedMessage ?: "فشل تنزيل التحديث")
             }
+        }
+    }
+
+    fun installReadyUpdate(apkFile: File) {
+        val res = AppUpdater.launchInstaller(app, apkFile)
+        if (res == InstallLaunchResult.LAUNCHED) {
+            repository.updateSettings { it.copy(pendingUpdateApkPath = null, pendingUpdateVersion = null) }
+            DownloadForegroundService.clearUpdateNotification(app)
+        }
+    }
+
+    fun onResumeCheckPendingUpdate() {
+        val pendingPath = settings.value.pendingUpdateApkPath ?: return
+        val file = File(pendingPath)
+        if (!file.exists()) {
+            repository.updateSettings { it.copy(pendingUpdateApkPath = null, pendingUpdateVersion = null) }
+            return
+        }
+        if (AppUpdater.canInstallPackages(app)) {
+            repository.updateSettings { it.copy(pendingUpdateApkPath = null, pendingUpdateVersion = null) }
+            AppUpdater.launchInstaller(app, file)
+            DownloadForegroundService.clearUpdateNotification(app)
         }
     }
 

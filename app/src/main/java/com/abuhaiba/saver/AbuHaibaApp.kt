@@ -30,7 +30,7 @@ class AbuHaibaApp : Application(), ImageLoaderFactory {
         engine = YtDlpEngine(this)
         downloadCoordinator = DownloadCoordinator(this, repository, engine)
         libraryManager = MediaLibraryManager(this)
-        audioPlayer = AudioPlayerController()
+        audioPlayer = AudioPlayerController(this)
         DownloadForegroundService.ensureChannel(this)
     }
 

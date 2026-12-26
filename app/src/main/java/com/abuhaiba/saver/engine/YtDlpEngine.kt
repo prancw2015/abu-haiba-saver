@@ -288,6 +288,7 @@ class YtDlpEngine(private val context: Context) {
     suspend fun downloadTask(
         task: DownloadTask,
         useCookies: Boolean = true,
+        organizeByPlatform: Boolean = false,
         onProgress: (progress: Float, etaSeconds: Long, detail: String) -> Unit
     ): Result<DownloadResult> = withContext(Dispatchers.IO) {
         if (task.platform == SocialPlatform.THREADS || PlatformDetector.detect(task.url) == SocialPlatform.THREADS) {
@@ -317,6 +318,8 @@ class YtDlpEngine(private val context: Context) {
         }
         val targetDir = if (task.saveToVault) {
             VaultManager.vaultDir(appContext).apply { mkdirs() }
+        } else if (organizeByPlatform && task.platform != SocialPlatform.OTHER) {
+            File(baseDownloadDir, "$subFolder/${task.platform.displayNameEn}").apply { mkdirs() }
         } else {
             File(baseDownloadDir, subFolder).apply { mkdirs() }
         }
@@ -334,6 +337,7 @@ class YtDlpEngine(private val context: Context) {
         runCatching {
             val request = YoutubeDLRequest(task.url).apply {
                 addOption("--no-mtime")
+                addOption("--continue")
                 addOption("--no-playlist")
                 addOption("--newline")
                 addOption("--progress")
@@ -409,7 +413,7 @@ class YtDlpEngine(private val context: Context) {
 
                     MediaMode.IMAGES -> {
                         addOption("--skip-download")
-                        addOption("--write-thumbnail")
+                        addOption("--write-all-thumbnails")
                         addOption("--convert-thumbnails", "jpg")
                     }
                 }
@@ -492,9 +496,19 @@ class YtDlpEngine(private val context: Context) {
     private fun translateError(t: Throwable): String {
         val msg = t.message.orEmpty()
         return when {
+            msg.contains("Sign in to confirm you’re not a bot", true) ||
+                msg.contains("not a bot", true) ->
+                "المنصة تطلب تسجيل الدخول للتحقق (Bot Check) — افتح صفحة تسجيل الدخول والكوكيز ثم أعد المحاولة."
             msg.contains("Private video", true) || msg.contains("login", true) ||
-                msg.contains("cookies", true) ->
-                "هذا المحتوى خاص أو يتطلب تسجيل الدخول، لا يمكن تنزيله مباشرة."
+                msg.contains("cookies", true) || msg.contains("Sign in", true) ||
+                msg.contains("authentication", true) ->
+                "هذا المحتوى خاص أو يتطلب تسجيل الدخول — سجّل دخولك إلى المنصة من داخل التطبيق ثم أعد المحاولة."
+            msg.contains("429", true) || msg.contains("Too Many Requests", true) ->
+                "تم تجاوز حد الطلبات مؤقتاً (429) — انتظر دقيقة ثم أعد المحاولة."
+            msg.contains("403", true) || msg.contains("Forbidden", true) ->
+                "رفض الخادم التنزيل (403) — جرّب تحديث محرك yt-dlp من الإعدادات أو تسجيل الدخول بالكوكيز."
+            msg.contains("geo", true) || msg.contains("country", true) ->
+                "هذا المحتوى مقيّد جغرافياً في منطقتك."
             msg.contains("Unsupported URL", true) ->
                 "عذراً، هذا الرابط غير مدعوم حالياً."
             msg.contains("Video unavailable", true) || msg.contains("404", true) ->
@@ -511,5 +525,22 @@ class YtDlpEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "YtDlpEngine"
+
+        fun errorNeedsLogin(errorMessage: String?): Boolean {
+            if (errorMessage.isNullOrBlank()) return false
+            val lower = errorMessage.lowercase()
+            return lower.contains("تسجيل الدخول") ||
+                lower.contains("الكوكيز") ||
+                lower.contains("login") ||
+                lower.contains("cookies") ||
+                lower.contains("bot check") ||
+                lower.contains("محتوى خاص")
+        }
+
+        fun detectLoginPlatform(errorMessage: String?, url: String?): SocialPlatform? {
+            if (!errorNeedsLogin(errorMessage)) return null
+            val detected = PlatformDetector.detect(url)
+            return if (detected != SocialPlatform.OTHER && detected != SocialPlatform.WHATSAPP) detected else null
+        }
     }
 }

@@ -9,9 +9,13 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +35,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
@@ -64,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.abuhaiba.saver.cookies.CookiesManager
 import com.abuhaiba.saver.data.CookieSitePreset
-import com.abuhaiba.saver.ui.theme.EmeraldPrimary
+import com.abuhaiba.saver.ui.theme.TealPrimary
 
 private const val MOBILE_CHROME_UA =
     "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36"
@@ -75,17 +82,20 @@ private const val DESKTOP_CHROME_UA =
 @Composable
 fun CookiesScreen(
     cookiesCount: Int,
+    initialSite: CookieSitePreset = CookieSitePreset.INSTAGRAM,
     onBack: () -> Unit,
     onExportCookies: () -> Unit,
+    onCookiesCountChanged: (Int) -> Unit = {},
     onImportCookiesText: (String) -> Unit,
     onClearCookies: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedSite by remember { mutableStateOf(CookieSitePreset.INSTAGRAM) }
+    var selectedSite by remember(initialSite) { mutableStateOf(initialSite) }
     var desktopMode by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var popupWebView by remember { mutableStateOf<WebView?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
-    var currentUrl by remember { mutableStateOf(selectedSite.url) }
+    var currentUrl by remember(initialSite) { mutableStateOf(initialSite.url) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
@@ -95,10 +105,44 @@ fun CookiesScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var autoSavedHint by remember { mutableStateOf<String?>(null) }
-    var autoSavedSites by remember { mutableStateOf(setOf<CookieSitePreset>()) }
+    var lastSavedSignature by remember { mutableStateOf<Map<CookieSitePreset, String>>(emptyMap()) }
+
+    val cookieFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()?.let { text ->
+                if (text.isNotBlank()) {
+                    onImportCookiesText(text)
+                    loggedInSites = CookiesManager.getLoggedInSites(context)
+                    autoSavedHint = "تم استيراد ملف الكوكيز بنجاح"
+                }
+            }
+        }
+    }
+
+    fun closePopup() {
+        popupWebView?.apply {
+            stopLoading()
+            destroy()
+        }
+        popupWebView = null
+        runCatching { CookieManager.getInstance().flush() }
+    }
+
+    BackHandler(enabled = popupWebView != null || canGoBack) {
+        when {
+            popupWebView != null -> closePopup()
+            webViewRef?.canGoBack() == true -> webViewRef?.goBack()
+            else -> onBack()
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
+            closePopup()
             runCatching { CookieManager.getInstance().flush() }
             webViewRef?.apply {
                 stopLoading()
@@ -108,16 +152,82 @@ fun CookiesScreen(
         }
     }
 
+    fun configureWebViewSettings(wv: WebView, isDesktop: Boolean) {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(wv, true)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            cacheMode = WebSettings.LOAD_DEFAULT
+            userAgentString = if (isDesktop) DESKTOP_CHROME_UA else MOBILE_CHROME_UA
+        }
+    }
+
     fun applyUserAgentAndReload(wv: WebView?, isDesktop: Boolean, targetUrl: String? = null) {
         if (wv == null) return
-        wv.settings.userAgentString = if (isDesktop) DESKTOP_CHROME_UA else MOBILE_CHROME_UA
-        wv.settings.useWideViewPort = true
-        wv.settings.loadWithOverviewMode = true
+        configureWebViewSettings(wv, isDesktop)
         if (targetUrl != null) {
             wv.loadUrl(targetUrl)
         } else {
             wv.reload()
         }
+    }
+
+    fun handlePossibleLoginSuccess(ctx: android.content.Context, url: String?) {
+        runCatching { CookieManager.getInstance().flush() }
+        val lower = url.orEmpty().lowercase()
+        // Detect Facebook/Instagram checkpoint or challenge screens explicitly
+        when {
+            lower.contains("checkpoint") || lower.contains("challenge_required") -> {
+                errorBanner = "المنصة تطلب تأكيد الهوية أو رمز التحقق (2FA) — أكمل التحقق بالأسفل وسيتم الحفظ تلقائياً."
+                return
+            }
+            lower.contains("consent.youtube.com") || lower.contains("consent.google.com") -> {
+                errorBanner = "وافق على سياسة الخصوصية بالأسفل للمتابعة إلى تسجيل الدخول."
+                return
+            }
+        }
+        val activeNow = CookiesManager.hasActiveLoginForUrl(url)
+        if (!activeNow) return
+        val signature = "${selectedSite.name}:${url.orEmpty().substringBefore('?')}"
+        if (lastSavedSignature[selectedSite] == signature) return
+
+        val savedCount = CookiesManager.exportAllFromWebView(ctx)
+        loggedInSites = CookiesManager.getLoggedInSites(ctx)
+        if (savedCount > 0) {
+            lastSavedSignature = lastSavedSignature + (selectedSite to signature)
+            onCookiesCountChanged(savedCount)
+            autoSavedHint = "تم تسجيل الدخول وحفظ $savedCount كوكيز تلقائياً"
+        }
+    }
+
+    fun handleNonHttpNavigation(view: WebView?, request: WebResourceRequest?): Boolean {
+        val uri = request?.url ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https") return false
+        if (scheme == "intent") {
+            val fallback = runCatching {
+                Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                    .getStringExtra("browser_fallback_url")
+            }.getOrNull()
+            if (!fallback.isNullOrBlank() &&
+                (fallback.startsWith("http://") || fallback.startsWith("https://"))
+            ) {
+                view?.loadUrl(fallback)
+            }
+        }
+        return true
     }
 
     Column(
@@ -147,11 +257,11 @@ fun CookiesScreen(
                                     autoSavedHint != null -> autoSavedHint!!
                                     loggedInSites.isNotEmpty() ->
                                         "متصل بـ: ${loggedInSites.joinToString("، ") { it.titleAr }} ($cookiesCount كوكيز)"
-                                    cookiesCount > 0 -> "$cookiesCount كوكيز محفوظة (سجّل دخولك لتفعيل القصص/الخاص)"
+                                    cookiesCount > 0 -> "$cookiesCount كوكيز محفوظة (سجّل دخولك لتفعيل القصص والخاص)"
                                     else -> "سجّل دخولك لتنزيل القصص والمنشورات الخاصة"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (loggedInSites.isNotEmpty()) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (loggedInSites.isNotEmpty()) TealPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -159,22 +269,40 @@ fun CookiesScreen(
                     }
                     Row {
                         IconButton(onClick = { showImportDialog = true }) {
-                            Icon(Icons.Rounded.UploadFile, contentDescription = "استيراد ملف كوكيز")
+                            Icon(Icons.Rounded.UploadFile, contentDescription = "استيراد كوكيز")
+                        }
+                        if (loggedInSites.contains(selectedSite)) {
+                            IconButton(onClick = {
+                                val remaining = CookiesManager.clearCookiesForSite(context, selectedSite)
+                                lastSavedSignature = lastSavedSignature - selectedSite
+                                loggedInSites = CookiesManager.getLoggedInSites(context)
+                                onCookiesCountChanged(remaining)
+                                autoSavedHint = "تم مسح كوكيز ${selectedSite.titleAr} فقط"
+                                val target = if (desktopMode) selectedSite.desktopUrl else selectedSite.url
+                                webViewRef?.loadUrl(target)
+                            }) {
+                                Icon(Icons.Rounded.DeleteSweep, contentDescription = "مسح كوكيز هذه المنصة")
+                            }
                         }
                         if (cookiesCount > 0) {
                             IconButton(onClick = {
                                 autoSavedHint = null
+                                lastSavedSignature = emptyMap()
                                 onClearCookies()
                                 loggedInSites = emptySet()
                                 webViewRef?.reload()
                             }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "مسح", tint = MaterialTheme.colorScheme.error)
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = "مسح كل الكوكيز",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             }
                         }
                     }
                 }
 
-                // Site chips with live ✓ badge for active login sessions
+                // Site chips with active session indicator
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -189,6 +317,7 @@ fun CookiesScreen(
                                 selectedSite = preset
                                 errorBanner = null
                                 autoSavedHint = null
+                                closePopup()
                                 val target = if (desktopMode) preset.desktopUrl else preset.url
                                 webViewRef?.loadUrl(target)
                             },
@@ -197,7 +326,7 @@ fun CookiesScreen(
                                     Icon(
                                         Icons.Rounded.CheckCircle,
                                         contentDescription = null,
-                                        tint = EmeraldPrimary,
+                                        tint = TealPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -209,7 +338,7 @@ fun CookiesScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Mini browser toolbar (back / forward / reload / desktop toggle)
+                // Mini browser toolbar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -247,7 +376,7 @@ fun CookiesScreen(
                         Icon(Icons.Rounded.Refresh, contentDescription = "إعادة تحميل", modifier = Modifier.size(18.dp))
                     }
                     Text(
-                        text = currentUrl.removePrefix("https://").removePrefix("http://"),
+                        text = "\u200E" + currentUrl.removePrefix("https://").removePrefix("http://"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -284,6 +413,7 @@ fun CookiesScreen(
                         onClick = {
                             onExportCookies()
                             loggedInSites = CookiesManager.getLoggedInSites(context)
+                            autoSavedHint = "تم تحديث وحفظ الكوكيز يدوياً"
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
@@ -303,18 +433,25 @@ fun CookiesScreen(
                 if (selectedSite == CookieSitePreset.YOUTUBE) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "ملاحظة: قد تحظر Google تسجيل الدخول من داخل التطبيق أحياناً — إن حدث ذلك استخدم زر «لصق/استيراد» لكوكيز المتصفح.",
+                        text = "ملاحظة: قد تمنع Google تسجيل الدخول داخل WebView أحياناً — إن حدث ذلك اضغط «لصق/استيراد» واختر ملف cookies.txt من المتصفح.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (errorBanner != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = errorBanner!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorBanner!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -325,7 +462,7 @@ fun CookiesScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp),
-                color = EmeraldPrimary
+                color = TealPrimary
             )
         }
 
@@ -334,59 +471,68 @@ fun CookiesScreen(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
-                        val cm = CookieManager.getInstance()
-                        cm.setAcceptCookie(true)
-                        cm.setAcceptThirdPartyCookies(this, true)
-
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            @Suppress("DEPRECATION")
-                            databaseEnabled = true
-                            javaScriptCanOpenWindowsAutomatically = true
-                            setSupportMultipleWindows(true)
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                            setSupportZoom(true)
-                            builtInZoomControls = true
-                            displayZoomControls = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                            userAgentString = if (desktopMode) DESKTOP_CHROME_UA else MOBILE_CHROME_UA
-                        }
+                        configureWebViewSettings(this, desktopMode)
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loadProgress = newProgress
                             }
 
-                            // Handle OAuth / 2FA popups (Facebook, Google, X, TikTok) inside the same WebView
+                            // Proper live overlay WebView for OAuth / 2FA popups (Facebook, Google, X, TikTok)
                             override fun onCreateWindow(
                                 view: WebView?,
                                 isDialog: Boolean,
                                 isUserGesture: Boolean,
                                 resultMsg: Message?
                             ): Boolean {
-                                val tempView = WebView(ctx).apply {
-                                    settings.javaScriptEnabled = true
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                val overlayWv = WebView(ctx).apply {
+                                    configureWebViewSettings(this, desktopMode)
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onCloseWindow(window: WebView?) {
+                                            closePopup()
+                                        }
+                                        override fun onProgressChanged(v: WebView?, newProgress: Int) {
+                                            loadProgress = newProgress
+                                        }
+                                    }
                                     webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(
                                             v: WebView?,
                                             request: WebResourceRequest?
-                                        ): Boolean {
-                                            val popupUrl = request?.url?.toString() ?: return true
-                                            if (popupUrl.startsWith("http://") || popupUrl.startsWith("https://")) {
-                                                view?.loadUrl(popupUrl)
+                                        ): Boolean = handleNonHttpNavigation(v, request)
+
+                                        override fun onPageFinished(v: WebView?, url: String?) {
+                                            runCatching { CookieManager.getInstance().flush() }
+                                            if (CookiesManager.hasActiveLoginForUrl(url)) {
+                                                handlePossibleLoginSuccess(ctx, url)
+                                                closePopup()
+                                                view?.reload()
                                             }
-                                            v?.destroy()
-                                            return true
+                                        }
+
+                                        override fun onReceivedHttpError(
+                                            v: WebView?,
+                                            request: WebResourceRequest?,
+                                            errorResponse: WebResourceResponse?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                val code = errorResponse?.statusCode ?: 0
+                                                if (code == 403 || code == 429) {
+                                                    errorBanner = "حظرت المنصة الطلب مؤقتاً ($code) — جرّب وضع «كمبيوتر» أو استيراد ملف cookies.txt."
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                                transport.webView = tempView
+                                popupWebView = overlayWv
+                                transport.webView = overlayWv
                                 resultMsg.sendToTarget()
                                 return true
+                            }
+
+                            override fun onCloseWindow(window: WebView?) {
+                                if (window == popupWebView) closePopup()
                             }
 
                             override fun onJsAlert(
@@ -414,26 +560,7 @@ fun CookiesScreen(
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?
-                            ): Boolean {
-                                val uri = request?.url ?: return false
-                                val scheme = uri.scheme?.lowercase().orEmpty()
-                                if (scheme == "http" || scheme == "https") {
-                                    return false
-                                }
-                                // Keep login inside WebView instead of ERR_UNKNOWN_URL_SCHEME on fb:// / instagram:// / intent://
-                                if (scheme == "intent") {
-                                    val fallback = runCatching {
-                                        Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-                                            .getStringExtra("browser_fallback_url")
-                                    }.getOrNull()
-                                    if (!fallback.isNullOrBlank() &&
-                                        (fallback.startsWith("http://") || fallback.startsWith("https://"))
-                                    ) {
-                                        view?.loadUrl(fallback)
-                                    }
-                                }
-                                return true
-                            }
+                            ): Boolean = handleNonHttpNavigation(view, request)
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 if (!url.isNullOrBlank()) currentUrl = url
@@ -446,17 +573,19 @@ fun CookiesScreen(
                                 if (!url.isNullOrBlank()) currentUrl = url
                                 canGoBack = view?.canGoBack() == true
                                 canGoForward = view?.canGoForward() == true
-                                runCatching { CookieManager.getInstance().flush() }
+                                handlePossibleLoginSuccess(ctx, url)
+                            }
 
-                                // Auto-detect real login session and auto-save cookies once per site
-                                val activeNow = CookiesManager.hasActiveLoginForUrl(url)
-                                if (activeNow && !autoSavedSites.contains(selectedSite)) {
-                                    val savedCount = CookiesManager.exportAllFromWebView(ctx)
-                                    loggedInSites = CookiesManager.getLoggedInSites(ctx)
-                                    if (savedCount > 0) {
-                                        autoSavedSites = autoSavedSites + selectedSite
-                                        autoSavedHint = "✓ تم تسجيل الدخول وحفظ $savedCount كوكيز تلقائياً"
-                                        onExportCookies()
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    when (val code = errorResponse?.statusCode ?: 0) {
+                                        403 -> errorBanner = "رفضت المنصة الدخول المؤقت (403) — جرّب تبديل وضع «كمبيوتر / جوال» أو استيراد ملف الكوكيز."
+                                        429 -> errorBanner = "طلبات كثيرة (429) — انتظر دقيقة ثم أعد المحاولة."
+                                        in 500..599 -> errorBanner = "خطأ مؤقت من خادم المنصة ($code) — أعد التحميل."
                                     }
                                 }
                             }
@@ -480,6 +609,39 @@ fun CookiesScreen(
                     }
                 }
             )
+
+            // Live OAuth / 2FA popup overlay
+            popupWebView?.let { activePopup ->
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 4.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "نافذة تحقق / تسجيل الدخول (OAuth / 2FA)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            IconButton(onClick = { closePopup() }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "إغلاق النافذة")
+                            }
+                        }
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            factory = { activePopup }
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -490,16 +652,28 @@ fun CookiesScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "يمكنك لصق محتوى ملف cookies.txt بصيغة Netscape أو JSON من إضافة Cookie-Editor.",
+                        "يمكنك لصق محتوى cookies.txt أو JSON من إضافة Cookie-Editor، أو اختيار الملف مباشرة من جهازك.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    OutlinedButton(
+                        onClick = {
+                            cookieFilePicker.launch(arrayOf("text/*", "application/json", "*/*"))
+                            showImportDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("اختيار ملف .txt أو .json من الهاتف")
+                    }
                     OutlinedTextField(
                         value = importText,
                         onValueChange = { importText = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(160.dp),
+                            .height(150.dp),
                         placeholder = { Text("# Netscape HTTP Cookie File\nأو [{ \"domain\": ... }]") }
                     )
                 }

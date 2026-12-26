@@ -1,6 +1,8 @@
 package com.abuhaiba.saver.engine
 
 import android.content.Context
+import android.os.Environment
+import android.os.StatFs
 import com.abuhaiba.saver.data.AppRepository
 import com.abuhaiba.saver.data.DownloadStatus
 import com.abuhaiba.saver.data.DownloadTask
@@ -35,6 +37,21 @@ class DownloadCoordinator(
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
 
+    init {
+        val restored = repository.loadPendingTasks()
+        if (restored.isNotEmpty()) {
+            _tasks.value = restored
+            restored.forEach { task -> launchTask(task.id) }
+        }
+    }
+
+    val runningCount: Int
+        get() = _tasks.value.count {
+            it.status == DownloadStatus.QUEUED ||
+                it.status == DownloadStatus.DOWNLOADING ||
+                it.status == DownloadStatus.MERGING
+        }
+
     val activeCount: Int
         get() = _tasks.value.count {
             it.status == DownloadStatus.QUEUED ||
@@ -44,10 +61,25 @@ class DownloadCoordinator(
                 it.status == DownloadStatus.MERGING
         }
 
+    fun hasRecentDuplicate(url: String): Boolean {
+        val clean = url.trim().lowercase()
+        return _tasks.value.any { it.url.trim().lowercase() == clean && it.status != DownloadStatus.FAILED && it.status != DownloadStatus.CANCELLED } ||
+            repository.history.value.any { it.url.trim().lowercase() == clean }
+    }
+
+    private fun hasEnoughStorage(minFreeMb: Long = 80L): Boolean {
+        return runCatching {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val stat = StatFs(dir.absolutePath)
+            (stat.availableBlocksLong * stat.blockSizeLong) >= minFreeMb * 1024L * 1024L
+        }.getOrDefault(true)
+    }
+
     fun enqueue(task: DownloadTask) {
         cancelledIds.remove(task.id)
         forcedStartIds.remove(task.id)
         _tasks.update { current -> listOf(task) + current }
+        persistPending()
         repository.addRecentLink(task.url)
         if (task.scheduledAtMillis == null || task.scheduledAtMillis <= System.currentTimeMillis()) {
             startServiceIfNeeded(task.title)
@@ -62,7 +94,11 @@ class DownloadCoordinator(
             forcedStartIds.remove(it.id)
         }
         _tasks.update { current -> newTasks.reversed() + current }
-        newTasks.firstOrNull()?.let { startServiceIfNeeded(it.title) }
+        persistPending()
+        newTasks.firstOrNull()?.let {
+            repository.addRecentLink(it.url)
+            startServiceIfNeeded(it.title)
+        }
         newTasks.forEach { launchTask(it.id) }
     }
 
@@ -80,6 +116,31 @@ class DownloadCoordinator(
         }
         startServiceIfNeeded(existing.title)
         launchTask(taskId)
+    }
+
+    fun cancelAll() {
+        val toCancel = _tasks.value.filter {
+            it.status == DownloadStatus.QUEUED ||
+                it.status == DownloadStatus.SCHEDULED ||
+                it.status == DownloadStatus.WAITING_WIFI ||
+                it.status == DownloadStatus.DOWNLOADING ||
+                it.status == DownloadStatus.MERGING
+        }.map { it.id }
+        toCancel.forEach { id ->
+            cancelledIds.add(id)
+            engine.cancelDownload(id)
+            activeJobs[id]?.cancel()
+            activeJobs.remove(id)
+        }
+        _tasks.update { list ->
+            list.map {
+                if (toCancel.contains(it.id)) {
+                    it.copy(status = DownloadStatus.CANCELLED, statusDetail = "تم إلغاء الكل")
+                } else it
+            }
+        }
+        persistPending()
+        DownloadForegroundService.stop(context)
     }
 
     private fun launchTask(taskId: String) {
@@ -136,6 +197,17 @@ class DownloadCoordinator(
                     return@withPermit
                 }
 
+                if (!hasEnoughStorage(60L)) {
+                    updateTask(taskId) {
+                        it.copy(
+                            status = DownloadStatus.FAILED,
+                            statusDetail = "المساحة غير كافية",
+                            errorMessage = "المساحة المتاحة على الهاتف أقل من 60 MB، حرّر بعض المساحة ثم أعد المحاولة."
+                        )
+                    }
+                    return@withPermit
+                }
+
                 startServiceIfNeeded(task.title)
                 updateTask(taskId) {
                     it.copy(
@@ -147,7 +219,8 @@ class DownloadCoordinator(
 
                 val result = engine.downloadTask(
                     task = task,
-                    useCookies = repository.settings.value.useCookies
+                    useCookies = repository.settings.value.useCookies,
+                    organizeByPlatform = repository.settings.value.organizeByPlatform
                 ) { progress, eta, detail ->
                     if (cancelledIds.contains(taskId)) return@downloadTask
                     val status = if (detail.contains("دمج") || detail.contains("تحويل") ||
@@ -157,7 +230,7 @@ class DownloadCoordinator(
                     } else {
                         DownloadStatus.DOWNLOADING
                     }
-                    updateTask(taskId) {
+                    updateTask(taskId, persist = false) {
                         it.copy(
                             status = status,
                             progress = progress,
@@ -170,7 +243,7 @@ class DownloadCoordinator(
                         title = task.title,
                         detail = detail,
                         progress = progress.toInt(),
-                        activeCount = activeCount
+                        activeCount = runningCount.coerceAtLeast(1)
                     )
                 }
 
@@ -224,7 +297,7 @@ class DownloadCoordinator(
                 }
             }
             activeJobs.remove(taskId)
-            if (activeCount == 0) {
+            if (runningCount == 0) {
                 DownloadForegroundService.stop(context)
             }
         }
@@ -239,7 +312,7 @@ class DownloadCoordinator(
         updateTask(taskId) {
             it.copy(status = DownloadStatus.CANCELLED, statusDetail = "تم إلغاء التنزيل")
         }
-        if (activeCount == 0) {
+        if (runningCount == 0) {
             DownloadForegroundService.stop(context)
         }
     }
@@ -266,6 +339,7 @@ class DownloadCoordinator(
             cancel(taskId)
         }
         _tasks.update { list -> list.filterNot { it.id == taskId } }
+        persistPending()
     }
 
     fun clearFinished() {
@@ -278,19 +352,25 @@ class DownloadCoordinator(
                     it.status == DownloadStatus.MERGING
             }
         }
+        persistPending()
     }
 
-    private fun updateTask(id: String, transform: (DownloadTask) -> DownloadTask) {
+    private fun updateTask(id: String, persist: Boolean = true, transform: (DownloadTask) -> DownloadTask) {
         _tasks.update { list ->
             list.map { if (it.id == id) transform(it) else it }
         }
+        if (persist) persistPending()
+    }
+
+    private fun persistPending() {
+        repository.savePendingTasks(_tasks.value)
     }
 
     private fun startServiceIfNeeded(title: String) {
         DownloadForegroundService.start(
             context = context,
             title = title,
-            activeCount = activeCount.coerceAtLeast(1)
+            activeCount = runningCount.coerceAtLeast(1)
         )
     }
 }

@@ -73,6 +73,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import com.abuhaiba.saver.data.AudioBitrate
 import com.abuhaiba.saver.data.AudioOutputFormat
 import com.abuhaiba.saver.data.FormatUtils
@@ -98,6 +103,7 @@ fun StudioScreen(
 
     var mode by remember { mutableStateOf(StudioMode.RINGTONE) }
     var mediaInfo by remember { mutableStateOf<StudioMediaInfo?>(null) }
+    var waveformBars by remember { mutableStateOf<List<Float>>(emptyList()) }
     var isLoadingFile by remember { mutableStateOf(false) }
 
     // Trim range in milliseconds
@@ -181,6 +187,7 @@ fun StudioScreen(
             isLoadingFile = true
             outputFile = null
             errorMessage = null
+            waveformBars = emptyList()
             scope.launch {
                 val fallback = if (mode == StudioMode.VIDEO_TRIM) "mp4" else "mp3"
                 RingtoneStudioEngine.copyAndProbeUri(context, uri, fallback)
@@ -193,6 +200,7 @@ fun StudioScreen(
                             info.durationMs
                         }
                         customName = info.displayName.substringBeforeLast('.')
+                        waveformBars = RingtoneStudioEngine.extractWaveformAmplitudes(info.file, 52)
                     }
                     .onFailure { err ->
                         errorMessage = err.localizedMessage ?: "تعذر قراءة الملف المختار"
@@ -381,6 +389,36 @@ fun StudioScreen(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
+
+                    if (waveformBars.isNotEmpty()) {
+                        val activeColor = EmeraldPrimary
+                        val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                        val startFrac = (safeStart.toFloat() / maxDurF).coerceIn(0f, 1f)
+                        val endFrac = (safeEnd.toFloat() / maxDurF).coerceIn(startFrac, 1f)
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .padding(horizontal = 4.dp)
+                        ) {
+                            val count = waveformBars.size
+                            val gap = 3.dp.toPx()
+                            val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                            val midY = size.height / 2f
+                            waveformBars.forEachIndexed { idx, amp ->
+                                val frac = idx.toFloat() / count.toFloat()
+                                val barH = (amp * size.height * 0.88f).coerceAtLeast(6f)
+                                val x = idx * (barW + gap)
+                                val color = if (frac in startFrac..endFrac) activeColor else inactiveColor
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(x, midY - barH / 2f),
+                                    size = Size(barW, barH),
+                                    cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                                )
+                            }
+                        }
+                    }
 
                     RangeSlider(
                         value = safeStart.toFloat()..safeEnd.toFloat(),
@@ -681,6 +719,14 @@ fun StudioScreen(
                             .clip(RoundedCornerShape(4.dp)),
                         color = EmeraldPrimary
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { RingtoneStudioEngine.cancelCurrent() },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("إلغاء العملية", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -735,13 +781,19 @@ fun StudioScreen(
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("فتح / تشغيل") }
                         OutlinedButton(
-                            onClick = { MediaSaverUtils.shareFile(context, out.absolutePath) },
+                            onClick = { MediaSaverUtils.shareViaAbuHaibaSender(context, out.absolutePath) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) {
+                            Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Sender")
+                        }
+                        OutlinedButton(
+                            onClick = { MediaSaverUtils.shareFile(context, out.absolutePath) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("مشاركة")
                         }
                     }
 

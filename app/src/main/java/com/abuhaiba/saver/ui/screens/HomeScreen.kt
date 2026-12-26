@@ -43,9 +43,12 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -62,6 +65,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +93,7 @@ import com.abuhaiba.saver.engine.EngineState
 import com.abuhaiba.saver.ui.components.BrandLogoMark
 import com.abuhaiba.saver.ui.components.EngineStatusPill
 import com.abuhaiba.saver.ui.components.PlatformBadge
+import com.abuhaiba.saver.ui.components.ShimmerLoadingCard
 import com.abuhaiba.saver.ui.components.platformIcon
 import com.abuhaiba.saver.ui.theme.EmeraldPrimary
 import com.abuhaiba.saver.ui.theme.IndigoAccent
@@ -100,9 +108,13 @@ fun HomeScreen(
     onToggleTheme: () -> Unit,
     onUrlChanged: (String) -> Unit,
     onPasteClick: () -> Unit,
+    onBatchEnqueue: (String) -> Unit,
     onClearClick: () -> Unit,
     onFetchClick: () -> Unit,
     onQuickDownloadClick: () -> Unit,
+    onConfirmDuplicate: () -> Unit,
+    onDismissDuplicate: () -> Unit,
+    onOpenLoginForPlatform: (SocialPlatform?) -> Unit,
     onModeSelected: (MediaMode) -> Unit,
     onVideoHeightSelected: (Int) -> Unit,
     onAudioFormatSelected: (AudioFormat) -> Unit,
@@ -124,6 +136,9 @@ fun HomeScreen(
     onNavigateToWhatsApp: () -> Unit,
     onNavigateToDownloads: () -> Unit
 ) {
+    var showBatchDialog by remember { mutableStateOf(false) }
+    var batchText by remember { mutableStateOf("") }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -143,7 +158,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "ABU HAIBA SAVER",
+                            text = "\u200EABU HAIBA SAVER",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -157,12 +172,13 @@ fun HomeScreen(
                         .background(MaterialTheme.colorScheme.surface)
                 ) {
                     Icon(
-                        imageVector = if (themeMode == ThemeMode.DARK) {
-                            Icons.Rounded.LightMode
-                        } else {
-                            Icons.Rounded.DarkMode
+                        imageVector = when (themeMode) {
+                            ThemeMode.DARK -> Icons.Rounded.DarkMode
+                            ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                            ThemeMode.SCHEDULED -> Icons.Rounded.Schedule
+                            ThemeMode.SYSTEM -> Icons.Rounded.AutoAwesome
                         },
-                        contentDescription = "تبديل المظهر",
+                        contentDescription = "تبديل المظهر (${themeMode.labelAr})",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -201,7 +217,7 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text(
-                                "https://youtube.com/... أو رابط إنستا / فيسبوك / ثريدز",
+                                "\u200Ehttps://youtube.com/... أو رابط إنستا / فيسبوك / ثريدز",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -235,12 +251,23 @@ fun HomeScreen(
                     )
 
                     AnimatedVisibility(visible = state.errorMessage != null) {
-                        Text(
-                            text = state.errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
+                        Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = state.errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            val loginPlatform = state.errorNeedsLoginPlatform
+                            if (loginPlatform != null) {
+                                OutlinedButton(
+                                    onClick = { onOpenLoginForPlatform(loginPlatform) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Text("سجّل الدخول إلى ${loginPlatform.displayNameAr} الآن")
+                                }
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -279,7 +306,7 @@ fun HomeScreen(
                         OutlinedButton(
                             onClick = {
                                 onQuickDownloadClick()
-                                onNavigateToDownloads()
+                                if (state.duplicateWarningUrl == null) onNavigateToDownloads()
                             },
                             enabled = state.urlInput.isNotBlank() && !state.isFetching,
                             modifier = Modifier
@@ -299,20 +326,36 @@ fun HomeScreen(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(
-                        onClick = onPasteClick,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("لصق وتحليل تلقائي بنقرة واحدة")
+                        TextButton(onClick = onPasteClick) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("لصق وتحليل تلقائي")
+                        }
+                        TextButton(onClick = { showBatchDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlaylistAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("لصق متعدد")
+                        }
                     }
                 }
             }
+        }
+
+        // Shimmer Skeleton while fetching media metadata
+        if (state.isFetching && state.fetchedInfo == null) {
+            item { ShimmerLoadingCard() }
         }
 
         // Media Preview & Format Selector (if fetched)
@@ -343,6 +386,67 @@ fun HomeScreen(
                         }
                     )
                 }
+            }
+        }
+
+        if (showBatchDialog) {
+            item {
+                AlertDialog(
+                    onDismissRequest = { showBatchDialog = false },
+                    title = { Text("تنزيل متعدد للروابط (Batch)") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "ألصق عدة روابط (رابط في كل سطر أو داخل نص) وسيتم تنزيلها كلها بنفس الإعدادات الحالية.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = batchText,
+                                onValueChange = { batchText = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp),
+                                placeholder = { Text("\u200Ehttps://...\nhttps://...") }
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            onBatchEnqueue(batchText)
+                            batchText = ""
+                            showBatchDialog = false
+                            onNavigateToDownloads()
+                        }) { Text("إضافة للقائمة") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showBatchDialog = false }) { Text("إلغاء") }
+                    }
+                )
+            }
+        }
+
+        if (state.duplicateWarningUrl != null) {
+            item {
+                AlertDialog(
+                    onDismissRequest = onDismissDuplicate,
+                    title = { Text("هذا الرابط موجود بالفعل") },
+                    text = {
+                        Text(
+                            "لقد قمت بتنزيل هذا الرابط مسبقاً أو يوجد في قائمة الانتظار حالياً. هل تريد تنزيله مرة أخرى؟",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            onConfirmDuplicate()
+                            onNavigateToDownloads()
+                        }) { Text("تنزيل مرة أخرى") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onDismissDuplicate) { Text("إلغاء") }
+                    }
+                )
             }
         }
 

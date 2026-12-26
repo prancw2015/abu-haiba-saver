@@ -62,6 +62,7 @@ fun SettingsScreen(
     updateState: UpdateCheckState,
     onCheckAppUpdate: () -> Unit,
     onStartAppUpdate: (AppUpdateInfo) -> Unit,
+    onInstallReadyUpdate: (java.io.File) -> Unit,
     onCancelAppUpdate: () -> Unit,
     onThemeChanged: (ThemeMode) -> Unit,
     onDefaultVideoQualityChanged: (VideoQualityPreset) -> Unit,
@@ -100,10 +101,11 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         val subtitle = when (updateState) {
-                            UpdateCheckState.Idle -> "تحديث مباشر من GitHub بمعمارية هاتفك تلقائياً"
+                            UpdateCheckState.Idle -> "فحص تلقائي وإشعارات كل 12 ساعة من GitHub"
                             UpdateCheckState.Checking -> "جاري التحقق من وجود تحديث جديد..."
-                            UpdateCheckState.UpToDate -> "لديك أحدث إصدار متاح ✓"
+                            UpdateCheckState.UpToDate -> "لديك أحدث إصدار متاح"
                             is UpdateCheckState.Available -> "يتوفر الإصدار ${updateState.info.versionName} الآن!"
+                            is UpdateCheckState.ReadyToInstall -> "تم تنزيل الإصدار ${updateState.info.versionName} والتحقق منه — جاهز للتثبيت"
                             is UpdateCheckState.Downloading -> updateState.detail
                             is UpdateCheckState.Error -> updateState.message
                         }
@@ -111,7 +113,9 @@ fun SettingsScreen(
                             text = subtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = when (updateState) {
-                                is UpdateCheckState.Available, UpdateCheckState.UpToDate -> EmeraldPrimary
+                                is UpdateCheckState.Available,
+                                is UpdateCheckState.ReadyToInstall,
+                                UpdateCheckState.UpToDate -> EmeraldPrimary
                                 is UpdateCheckState.Error -> MaterialTheme.colorScheme.error
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
@@ -137,28 +141,41 @@ fun SettingsScreen(
                             Text("إلغاء تنزيل التحديث")
                         }
                     }
+                    is UpdateCheckState.ReadyToInstall -> {
+                        Button(
+                            onClick = { onInstallReadyUpdate(updateState.apkFile) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdateAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("تثبيت الآن (${updateState.info.versionName})")
+                        }
+                    }
                     is UpdateCheckState.Available -> {
                         if (updateState.info.releaseNotes.isNotBlank()) {
                             Text(
-                                text = updateState.info.releaseNotes.take(260),
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = updateState.info.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { onStartAppUpdate(updateState.info) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SystemUpdateAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("تحديث الآن (${updateState.info.versionName})")
-                            }
+                        Button(
+                            onClick = { onStartAppUpdate(updateState.info) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdateAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("تحديث الآن (${updateState.info.versionName})")
                         }
                     }
                     else -> {
@@ -188,13 +205,21 @@ fun SettingsScreen(
                         }
                     }
                 }
+                Text(
+                    text = "إشعارات التحديثات التلقائية مفعّلة كل 12 ساعة",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
         // Theme
         item {
             SettingsSectionCard(title = "المظهر") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = settings.themeMode == mode,
@@ -202,6 +227,13 @@ fun SettingsScreen(
                             label = { Text(mode.labelAr) }
                         )
                     }
+                }
+                if (settings.themeMode == ThemeMode.SCHEDULED) {
+                    Text(
+                        text = "يتحوّل تلقائياً إلى الفاتح من 06:00 صباحاً وإلى الداكن من 06:00 مساءً.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -308,6 +340,15 @@ fun SettingsScreen(
                     checked = settings.wifiOnly,
                     onCheckedChange = { checked ->
                         onUpdateSetting { it.copy(wifiOnly = checked) }
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsToggleRow(
+                    title = "فرز التنزيلات حسب المنصة",
+                    subtitle = "يحفظ الملفات داخل مجلد فرعي باسم المنصة (YouTube / Instagram / ...)",
+                    checked = settings.organizeByPlatform,
+                    onCheckedChange = { checked ->
+                        onUpdateSetting { it.copy(organizeByPlatform = checked) }
                     }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AbuHaibaSaver" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B0F14</item>
+    <style name="Theme.AbuHaibaSaver" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F7F8</item>
     </style>
 </resources>

@@ -1,5 +1,11 @@
 package com.abuhaiba.saver.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Link
@@ -30,9 +36,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -41,8 +49,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.abuhaiba.saver.data.SocialPlatform
 import com.abuhaiba.saver.engine.EngineState
-import com.abuhaiba.saver.ui.theme.EmeraldPrimary
-import com.abuhaiba.saver.ui.theme.IndigoAccent
+import com.abuhaiba.saver.ui.theme.TealAccent
+import com.abuhaiba.saver.ui.theme.TealPrimary
 
 fun platformIcon(platform: SocialPlatform): ImageVector = when (platform) {
     SocialPlatform.YOUTUBE -> Icons.Rounded.PlayArrow
@@ -64,7 +72,7 @@ fun BrandLogoMark(modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(14.dp))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(EmeraldPrimary, IndigoAccent)
+                    colors = listOf(TealPrimary, TealAccent)
                 )
             ),
         contentAlignment = Alignment.Center
@@ -73,7 +81,7 @@ fun BrandLogoMark(modifier: Modifier = Modifier) {
             imageVector = Icons.Rounded.Download,
             contentDescription = "ABU HAIBA SAVER",
             tint = Color.White,
-            modifier = Modifier.size(26.dp)
+            modifier = Modifier.size(25.dp)
         )
     }
 }
@@ -116,10 +124,10 @@ fun PlatformBadge(
 @Composable
 fun EngineStatusPill(state: EngineState) {
     val (dotColor, label) = when (state) {
-        is EngineState.Ready -> EmeraldPrimary to "المحرك جاهز"
-        is EngineState.Initializing -> Color(0xFFF59E0B) to "جاري التهيئة..."
-        is EngineState.Error -> MaterialTheme.colorScheme.error to "خطأ بالمحرك"
-        EngineState.Idle -> Color(0xFF94A3B8) to "بالانتظار"
+        is EngineState.Ready -> TealPrimary to "جاهز"
+        is EngineState.Initializing -> Color(0xFFF59E0B) to "تهيئة..."
+        is EngineState.Error -> MaterialTheme.colorScheme.error to "خطأ"
+        EngineState.Idle -> Color(0xFF94A3B8) to "انتظار"
     }
     Surface(
         shape = RoundedCornerShape(50),
@@ -143,6 +151,50 @@ fun EngineStatusPill(state: EngineState) {
                 color = dotColor,
                 fontWeight = FontWeight.Bold
             )
+        }
+    }
+}
+
+@Composable
+fun ShimmerLoadingCard(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translate by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_offset"
+    )
+    val base = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    val highlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val brush = Brush.linearGradient(
+        colors = listOf(base, highlight, base),
+        start = Offset(translate - 300f, 0f),
+        end = Offset(translate, 220f)
+    )
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 108.dp, height = 74.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(brush)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth(0.9f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(brush))
+                    Box(modifier = Modifier.fillMaxWidth(0.65f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(brush))
+                    Box(modifier = Modifier.fillMaxWidth(0.4f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(brush))
+                }
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(14.dp)).background(brush))
         }
     }
 }

@@ -58,6 +58,9 @@ import com.abuhaiba.saver.data.AudioBitrate
 import com.abuhaiba.saver.data.AudioOutputFormat
 import com.abuhaiba.saver.data.ConverterMode
 import com.abuhaiba.saver.data.ImageOutputFormat
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.Switch
+import com.abuhaiba.saver.data.VideoCompressPreset
 import com.abuhaiba.saver.data.VideoOutputFormat
 import com.abuhaiba.saver.engine.MediaSaverUtils
 import com.abuhaiba.saver.ui.theme.EmeraldPrimary
@@ -72,6 +75,8 @@ fun ConverterScreen(
     onFilePicked: (Uri) -> Unit,
     onVideoFormatChanged: (VideoOutputFormat) -> Unit,
     onVideoScaleChanged: (Int) -> Unit,
+    onVideoCompressPresetChanged: (VideoCompressPreset) -> Unit,
+    onMuteAudioChanged: (Boolean) -> Unit,
     onAudioFormatChanged: (AudioOutputFormat) -> Unit,
     onAudioBitrateChanged: (AudioBitrate) -> Unit,
     onImageFormatChanged: (ImageOutputFormat) -> Unit,
@@ -80,6 +85,7 @@ fun ConverterScreen(
     onTrimStartChanged: (String) -> Unit,
     onTrimEndChanged: (String) -> Unit,
     onConvertClick: () -> Unit,
+    onCancelConvert: () -> Unit,
     onMoveToVault: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -245,6 +251,29 @@ fun ConverterScreen(
                                     )
                                 }
                             }
+                            if (state.videoOutputFormat != VideoOutputFormat.GIF) {
+                                Text("حجم وضغط الفيديو", style = MaterialTheme.typography.labelLarge)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VideoCompressPreset.entries.forEach { preset ->
+                                        FilterChip(
+                                            selected = state.videoCompressPreset == preset,
+                                            onClick = { onVideoCompressPresetChanged(preset) },
+                                            label = { Text(preset.labelAr) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("إزالة الصوت (Mute)", style = MaterialTheme.typography.bodyMedium)
+                                    Switch(
+                                        checked = state.muteVideoAudio,
+                                        onCheckedChange = onMuteAudioChanged
+                                    )
+                                }
+                            }
                         }
 
                         ConverterMode.AUDIO -> {
@@ -390,6 +419,13 @@ fun ConverterScreen(
                                     .clip(RoundedCornerShape(4.dp))
                             )
                             Text(state.statusText, style = MaterialTheme.typography.bodyMedium)
+                            OutlinedButton(
+                                onClick = onCancelConvert,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("إلغاء التحويل", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                         state.errorMessage?.let { err ->
                             Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -410,13 +446,19 @@ fun ConverterScreen(
                                     Text("فتح")
                                 }
                                 OutlinedButton(
-                                    onClick = { MediaSaverUtils.shareFile(context, outPath) },
+                                    onClick = { MediaSaverUtils.shareViaAbuHaibaSender(context, outPath) },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
+                                    Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Sender")
+                                }
+                                OutlinedButton(
+                                    onClick = { MediaSaverUtils.shareFile(context, outPath) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
                                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("مشاركة")
                                 }
                                 OutlinedButton(
                                     onClick = { onMoveToVault(outPath) },

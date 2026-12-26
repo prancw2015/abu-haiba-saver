@@ -72,6 +72,7 @@ fun VaultScreen(
     hasPinConfigured: Boolean,
     isUnlocked: Boolean,
     biometricEnabled: Boolean,
+    lockoutUntilMs: Long = 0L,
     items: List<VaultItem>,
     onBack: () -> Unit,
     onSetPin: (String) -> Unit,
@@ -93,6 +94,7 @@ fun VaultScreen(
         VaultPinLockScreen(
             isSetupMode = !hasPinConfigured,
             canUseBiometric = hasPinConfigured && biometricEnabled && canAuthenticateBiometric(context),
+            lockoutUntilMs = lockoutUntilMs,
             onBack = onBack,
             onPinComplete = { pin ->
                 if (!hasPinConfigured) {
@@ -233,12 +235,25 @@ fun VaultScreen(
 private fun VaultPinLockScreen(
     isSetupMode: Boolean,
     canUseBiometric: Boolean,
+    lockoutUntilMs: Long = 0L,
     onBack: () -> Unit,
     onPinComplete: (String) -> Boolean,
     onRequestBiometric: () -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var remainingLockSec by remember(lockoutUntilMs) {
+        mutableStateOf(((lockoutUntilMs - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0))
+    }
+
+    androidx.compose.runtime.LaunchedEffect(lockoutUntilMs) {
+        while (true) {
+            val rem = ((lockoutUntilMs - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+            remainingLockSec = rem
+            if (rem <= 0) break
+            kotlinx.coroutines.delay(500L)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -273,7 +288,7 @@ private fun VaultPinLockScreen(
             style = MaterialTheme.typography.titleLarge
         )
         Text(
-            text = if (isSetupMode) "اختر 4 أرقام لحماية ملفاتك السرية" else "جميع الملفات هنا مخفية عن المعرض العام",
+            text = if (isSetupMode) "اختر 4 أرقام لحماية ملفاتك السرية" else "جميع الملفات هنا مشفّرة ومخفية عن المعرض",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -297,10 +312,10 @@ private fun VaultPinLockScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = errorMsg.orEmpty(),
+            text = if (remainingLockSec > 0) "الخزنة مقفلة مؤقتاً — انتظر $remainingLockSec ثانية" else errorMsg.orEmpty(),
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.height(22.dp)
+            modifier = Modifier.height(24.dp)
         )
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -323,7 +338,7 @@ private fun VaultPinLockScreen(
                             modifier = Modifier
                                 .size(72.dp)
                                 .clip(CircleShape)
-                                .clickable {
+                                .clickable(enabled = remainingLockSec <= 0 || key == "BIO") {
                                     errorMsg = null
                                     when (key) {
                                         "DEL" -> if (pin.isNotEmpty()) pin = pin.dropLast(1)

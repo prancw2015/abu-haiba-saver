@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,21 +14,27 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,11 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.abuhaiba.saver.data.CookieSitePreset
 import com.abuhaiba.saver.data.DownloadStatus
+import com.abuhaiba.saver.data.SocialPlatform
 import com.abuhaiba.saver.data.ThemeMode
+import com.abuhaiba.saver.service.DownloadForegroundService
 import com.abuhaiba.saver.service.SaverQuickTileService
 import com.abuhaiba.saver.ui.components.MiniAudioPlayerBar
 import com.abuhaiba.saver.ui.screens.ConverterScreen
@@ -50,11 +61,14 @@ import com.abuhaiba.saver.ui.screens.DownloadsScreen
 import com.abuhaiba.saver.ui.screens.HomeScreen
 import com.abuhaiba.saver.ui.screens.LibraryScreen
 import com.abuhaiba.saver.ui.screens.SettingsScreen
+import com.abuhaiba.saver.ui.screens.StudioScreen
 import com.abuhaiba.saver.ui.screens.ToolDestination
 import com.abuhaiba.saver.ui.screens.ToolsHubScreen
 import com.abuhaiba.saver.ui.screens.VaultScreen
 import com.abuhaiba.saver.ui.screens.WhatsAppScreen
 import com.abuhaiba.saver.ui.theme.AbuHaibaSaverTheme
+import com.abuhaiba.saver.updater.UpdateCheckJobService
+import com.abuhaiba.saver.updater.UpdateCheckState
 import com.abuhaiba.saver.viewmodel.MainViewModel
 
 private enum class AppTab(val labelAr: String, val icon: ImageVector) {
@@ -68,6 +82,7 @@ private enum class AppTab(val labelAr: String, val icon: ImageVector) {
 class MainActivity : FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private val openUpdateTrigger = mutableStateOf(false)
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -77,12 +92,17 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestRuntimePermissions()
+        UpdateCheckJobService.schedule(this)
         handleIncomingIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             AbuHaibaSaverTheme(themeMode = settings.themeMode) {
-                AbuHaibaSaverRoot(viewModel = viewModel)
+                AbuHaibaSaverRoot(
+                    viewModel = viewModel,
+                    openUpdateSignal = openUpdateTrigger.value,
+                    onConsumeOpenUpdate = { openUpdateTrigger.value = false }
+                )
             }
         }
     }
@@ -96,9 +116,14 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.checkClipboardOnResume()
+        viewModel.onResumeCheckPendingUpdate()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(DownloadForegroundService.EXTRA_OPEN_UPDATE, false) == true) {
+            openUpdateTrigger.value = true
+            intent.removeExtra(DownloadForegroundService.EXTRA_OPEN_UPDATE)
+        }
         when (intent?.action) {
             Intent.ACTION_SEND -> {
                 if (intent.type == "text/plain") {
@@ -137,10 +162,15 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
+private fun AbuHaibaSaverRoot(
+    viewModel: MainViewModel,
+    openUpdateSignal: Boolean,
+    onConsumeOpenUpdate: () -> Unit
+) {
     val context = LocalContext.current
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var activeTool by rememberSaveable { mutableStateOf(ToolDestination.HUB) }
+    var targetLoginSite by rememberSaveable { mutableStateOf(CookieSitePreset.INSTAGRAM) }
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
@@ -159,8 +189,9 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     var dismissUpdateDialog by rememberSaveable { mutableStateOf(false) }
 
-    val hasAppUpdate = updateState is com.abuhaiba.saver.updater.UpdateCheckState.Available ||
-        updateState is com.abuhaiba.saver.updater.UpdateCheckState.Downloading
+    val hasAppUpdate = updateState is UpdateCheckState.Available ||
+        updateState is UpdateCheckState.Downloading ||
+        updateState is UpdateCheckState.ReadyToInstall
 
     val activeDownloadCount = tasks.count {
         it.status == DownloadStatus.QUEUED ||
@@ -170,10 +201,34 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
             it.status == DownloadStatus.MERGING
     }
 
+    LaunchedEffect(openUpdateSignal) {
+        if (openUpdateSignal) {
+            currentTab = AppTab.SETTINGS
+            dismissUpdateDialog = false
+            viewModel.checkForAppUpdate(manual = true)
+            onConsumeOpenUpdate()
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.toastEvents.collect { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // Proper Back navigation inside Tools sub-screens and non-Home tabs
+    BackHandler(enabled = currentTab != AppTab.HOME) {
+        if (currentTab == AppTab.TOOLS && activeTool != ToolDestination.HUB) {
+            activeTool = ToolDestination.HUB
+        } else {
+            currentTab = AppTab.HOME
+        }
+    }
+
+    fun openLoginForPlatform(platform: SocialPlatform?) {
+        targetLoginSite = CookieSitePreset.forPlatform(platform)
+        currentTab = AppTab.TOOLS
+        activeTool = ToolDestination.COOKIES
     }
 
     Scaffold(
@@ -231,14 +286,23 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                     themeMode = settings.themeMode,
                     recentLinks = recentLinks,
                     onToggleTheme = {
-                        val next = if (settings.themeMode == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK
+                        val next = when (settings.themeMode) {
+                            ThemeMode.DARK -> ThemeMode.LIGHT
+                            ThemeMode.LIGHT -> ThemeMode.SCHEDULED
+                            ThemeMode.SCHEDULED -> ThemeMode.SYSTEM
+                            ThemeMode.SYSTEM -> ThemeMode.DARK
+                        }
                         viewModel.setThemeMode(next)
                     },
                     onUrlChanged = viewModel::onUrlChanged,
                     onPasteClick = { viewModel.pasteFromClipboard(autoFetch = true) },
+                    onBatchEnqueue = viewModel::enqueueBatchUrls,
                     onClearClick = viewModel::clearUrlInput,
                     onFetchClick = { viewModel.fetchMediaInfo() },
-                    onQuickDownloadClick = viewModel::startDownloadFromCurrentState,
+                    onQuickDownloadClick = { viewModel.startDownloadFromCurrentState(ignoreDuplicate = false) },
+                    onConfirmDuplicate = viewModel::confirmDuplicateDownload,
+                    onDismissDuplicate = viewModel::dismissDuplicateWarning,
+                    onOpenLoginForPlatform = ::openLoginForPlatform,
                     onModeSelected = viewModel::setMode,
                     onVideoHeightSelected = viewModel::setVideoHeight,
                     onAudioFormatSelected = viewModel::setAudioFormat,
@@ -276,11 +340,22 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                     history = history,
                     onStartTaskNow = viewModel::startTaskNow,
                     onCancelTask = viewModel::cancelTask,
+                    onCancelAllTasks = viewModel::cancelAllTasks,
                     onRetryTask = viewModel::retryTask,
                     onRemoveTask = viewModel::removeTask,
                     onClearFinishedTasks = viewModel::clearFinishedTasks,
                     onRedownloadHistory = viewModel::redownloadFromHistory,
-                    onDeleteHistory = viewModel::deleteHistoryItem
+                    onDeleteHistory = viewModel::deleteHistoryItem,
+                    onOpenLoginForPlatform = ::openLoginForPlatform,
+                    onSendToConverter = { path, mode ->
+                        viewModel.selectConverterInputPath(path, mode)
+                        currentTab = AppTab.TOOLS
+                        activeTool = ToolDestination.CONVERTER
+                    },
+                    onOpenStudio = {
+                        currentTab = AppTab.TOOLS
+                        activeTool = ToolDestination.STUDIO
+                    }
                 )
 
                 AppTab.TOOLS -> when (activeTool) {
@@ -293,7 +368,7 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                         }
                     )
 
-                    ToolDestination.STUDIO -> com.abuhaiba.saver.ui.screens.StudioScreen(
+                    ToolDestination.STUDIO -> StudioScreen(
                         onBack = { activeTool = ToolDestination.HUB }
                     )
 
@@ -304,6 +379,8 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                         onFilePicked = viewModel::selectConverterInputUri,
                         onVideoFormatChanged = viewModel::setVideoOutputFormat,
                         onVideoScaleChanged = viewModel::setVideoScaleHeight,
+                        onVideoCompressPresetChanged = viewModel::setVideoCompressPreset,
+                        onMuteAudioChanged = viewModel::setMuteVideoAudio,
                         onAudioFormatChanged = viewModel::setAudioOutputFormat,
                         onAudioBitrateChanged = viewModel::setConverterAudioBitrate,
                         onImageFormatChanged = viewModel::setImageOutputFormat,
@@ -312,6 +389,7 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                         onTrimStartChanged = viewModel::setConverterTrimStart,
                         onTrimEndChanged = viewModel::setConverterTrimEnd,
                         onConvertClick = viewModel::runConversion,
+                        onCancelConvert = viewModel::cancelConversion,
                         onMoveToVault = viewModel::moveFileToVault
                     )
 
@@ -335,6 +413,7 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                         hasPinConfigured = !settings.vaultPinHash.isNullOrBlank(),
                         isUnlocked = isVaultUnlocked,
                         biometricEnabled = settings.vaultBiometricEnabled,
+                        lockoutUntilMs = settings.vaultLockoutUntilMs,
                         items = vaultItems,
                         onBack = { activeTool = ToolDestination.HUB },
                         onSetPin = viewModel::setVaultPin,
@@ -348,8 +427,10 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
 
                     ToolDestination.COOKIES -> CookiesScreen(
                         cookiesCount = settings.cookiesCount,
+                        initialSite = targetLoginSite,
                         onBack = { activeTool = ToolDestination.HUB },
                         onExportCookies = viewModel::exportCookiesFromWebView,
+                        onCookiesCountChanged = viewModel::onCookiesCountUpdated,
                         onImportCookiesText = viewModel::importCookiesText,
                         onClearCookies = viewModel::clearCookies
                     )
@@ -365,6 +446,7 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
                         viewModel.checkForAppUpdate(manual = true)
                     },
                     onStartAppUpdate = viewModel::startAppUpdate,
+                    onInstallReadyUpdate = viewModel::installReadyUpdate,
                     onCancelAppUpdate = viewModel::cancelAppUpdate,
                     onThemeChanged = viewModel::setThemeMode,
                     onDefaultVideoQualityChanged = viewModel::setDefaultVideoQuality,
@@ -378,23 +460,37 @@ private fun AbuHaibaSaverRoot(viewModel: MainViewModel) {
         }
     }
 
-    val availableUpdate = updateState as? com.abuhaiba.saver.updater.UpdateCheckState.Available
-    if (availableUpdate != null && !dismissUpdateDialog) {
-        androidx.compose.material3.AlertDialog(
+    val availableUpdate = updateState as? UpdateCheckState.Available
+    val readyUpdate = updateState as? UpdateCheckState.ReadyToInstall
+    val dialogInfo = availableUpdate?.info ?: readyUpdate?.info
+    if (dialogInfo != null && !dismissUpdateDialog) {
+        AlertDialog(
             onDismissRequest = { dismissUpdateDialog = true },
-            title = { Text("يتوفر تحديث جديد (${availableUpdate.info.versionName})") },
+            title = { Text("يتوفر تحديث جديد (${dialogInfo.versionName})") },
             text = {
-                Text(availableUpdate.info.releaseNotes.take(300))
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(dialogInfo.releaseNotes, style = MaterialTheme.typography.bodySmall)
+                }
             },
             confirmButton = {
-                androidx.compose.material3.Button(onClick = {
+                Button(onClick = {
                     dismissUpdateDialog = true
                     currentTab = AppTab.SETTINGS
-                    viewModel.startAppUpdate(availableUpdate.info)
-                }) { Text("تحديث الآن") }
+                    if (readyUpdate != null) {
+                        viewModel.installReadyUpdate(readyUpdate.apkFile)
+                    } else {
+                        viewModel.startAppUpdate(dialogInfo)
+                    }
+                }) {
+                    Text(if (readyUpdate != null) "تثبيت الآن" else "تحديث الآن")
+                }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { dismissUpdateDialog = true }) {
+                TextButton(onClick = { dismissUpdateDialog = true }) {
                     Text("لاحقاً")
                 }
             }

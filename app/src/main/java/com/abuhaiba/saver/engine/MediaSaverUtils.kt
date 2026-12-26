@@ -60,6 +60,39 @@ object MediaSaverUtils {
         }
     }
 
+    const val SENDER_PACKAGE = "com.quickbeam.share"
+
+    fun isAbuHaibaSenderInstalled(context: Context): Boolean = runCatching {
+        context.packageManager.getPackageInfo(SENDER_PACKAGE, 0)
+        true
+    }.getOrDefault(false)
+
+    fun shareViaAbuHaibaSender(context: Context, path: String) {
+        val file = File(path)
+        if (!file.exists()) {
+            Toast.makeText(context, "الملف غير موجود", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = uriForFile(context, file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = guessMimeType(file.name)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (isAbuHaibaSenderInstalled(context)) {
+                setPackage(SENDER_PACKAGE)
+            }
+        }
+        runCatching {
+            if (isAbuHaibaSenderInstalled(context)) {
+                context.startActivity(intent)
+            } else {
+                context.startActivity(Intent.createChooser(intent, "إرسال الملف عبر"))
+            }
+        }.onFailure {
+            shareFile(context, path)
+        }
+    }
+
     fun copyToClipboard(context: Context, text: String, toastMessage: String = "تم نسخ الرابط") {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("url", text))

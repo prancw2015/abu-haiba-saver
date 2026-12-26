@@ -12,7 +12,9 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.abuhaiba.saver.AbuHaibaApp
 import com.abuhaiba.saver.MainActivity
+import com.abuhaiba.saver.updater.AppUpdateInfo
 
 class DownloadForegroundService : Service() {
 
@@ -23,6 +25,12 @@ class DownloadForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_CANCEL_ALL -> {
+                (application as? AbuHaibaApp)?.downloadCoordinator?.cancelAll()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -65,10 +73,17 @@ class DownloadForegroundService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "abu_haiba_downloads"
+        private const val UPDATE_CHANNEL_ID = "abu_haiba_saver_updates"
         private const val NOTIFICATION_ID = 4201
+        private const val UPDATE_NOTIFICATION_ID = 4202
+        private const val UPDATE_PREFS = "saver_update_notif_prefs"
+        private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
+
+        const val EXTRA_OPEN_UPDATE = "extra_open_update"
         private const val ACTION_START = "com.abuhaiba.saver.action.START"
         private const val ACTION_UPDATE = "com.abuhaiba.saver.action.UPDATE"
         private const val ACTION_STOP = "com.abuhaiba.saver.action.STOP"
+        private const val ACTION_CANCEL_ALL = "com.abuhaiba.saver.action.CANCEL_ALL"
         private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_DETAIL = "extra_detail"
         private const val EXTRA_PROGRESS = "extra_progress"
@@ -76,7 +91,8 @@ class DownloadForegroundService : Service() {
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val dlChannel = NotificationChannel(
                     CHANNEL_ID,
                     "تنزيلات ABU HAIBA SAVER",
                     NotificationManager.IMPORTANCE_LOW
@@ -84,9 +100,62 @@ class DownloadForegroundService : Service() {
                     description = "يعرض تقدم تنزيل الفيديو والصوت من وسائل التواصل الاجتماعي"
                     setShowBadge(false)
                 }
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.createNotificationChannel(channel)
+                val updChannel = NotificationChannel(
+                    UPDATE_CHANNEL_ID,
+                    "تحديثات ABU HAIBA SAVER",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "إشعارات عند توفر إصدار جديد من التطبيق"
+                    setShowBadge(true)
+                }
+                nm.createNotificationChannel(dlChannel)
+                nm.createNotificationChannel(updChannel)
             }
+        }
+
+        fun showUpdateAvailable(context: Context, info: AppUpdateInfo) {
+            ensureChannel(context)
+            val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+            if (prefs.getString(KEY_LAST_NOTIFIED_VERSION, null) == info.versionName) return
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_UPDATE, true)
+            }
+            val pi = PendingIntent.getActivity(
+                context,
+                91,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("تحديث جديد متوفر — v${info.versionName}")
+                .setContentText(info.releaseTitle.ifBlank { "اضغط لتنزيل وتثبيت التحديث الجديد مباشرة" })
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        info.releaseNotes.take(360).ifBlank { "إصدار جديد من ABU HAIBA SAVER متاح الآن." }
+                    )
+                )
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            runCatching {
+                nm.notify(UPDATE_NOTIFICATION_ID, notification)
+                prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, info.versionName).apply()
+            }
+        }
+
+        fun clearUpdateNotification(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(UPDATE_NOTIFICATION_ID)
+        }
+
+        fun resetLastNotifiedUpdate(context: Context) {
+            context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+                .edit().remove(KEY_LAST_NOTIFIED_VERSION).apply()
         }
 
         fun start(context: Context, title: String, activeCount: Int) {
@@ -140,6 +209,15 @@ class DownloadForegroundService : Service() {
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val cancelIntent = Intent(context, DownloadForegroundService::class.java).apply {
+                action = ACTION_CANCEL_ALL
+            }
+            val cancelPending = PendingIntent.getService(
+                context,
+                1,
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val header = if (activeCount > 1) {
                 "جاري تنزيل $activeCount ملفات"
             } else {
@@ -153,6 +231,7 @@ class DownloadForegroundService : Service() {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(pendingIntent)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "إلغاء الكل", cancelPending)
                 .build()
         }
     }

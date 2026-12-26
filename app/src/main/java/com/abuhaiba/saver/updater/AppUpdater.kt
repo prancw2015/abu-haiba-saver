@@ -25,12 +25,19 @@ data class AppUpdateInfo(
     val sha256: String = ""
 )
 
+enum class InstallLaunchResult {
+    LAUNCHED,
+    NEED_PERMISSION,
+    FAILED
+}
+
 sealed interface UpdateCheckState {
     data object Idle : UpdateCheckState
     data object Checking : UpdateCheckState
     data object UpToDate : UpdateCheckState
     data class Available(val info: AppUpdateInfo) : UpdateCheckState
     data class Downloading(val info: AppUpdateInfo, val progress: Float, val detail: String) : UpdateCheckState
+    data class ReadyToInstall(val info: AppUpdateInfo, val apkFile: File) : UpdateCheckState
     data class Error(val message: String) : UpdateCheckState
 }
 
@@ -48,15 +55,30 @@ object AppUpdater {
         cancelRequested = true
     }
 
+    fun canInstallPackages(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
+
+    fun getCachedVerifiedApk(context: Context, info: AppUpdateInfo): File? {
+        val updatesDir = File(context.cacheDir, "updates")
+        val target = File(updatesDir, info.assetName.ifBlank { "update-${info.versionName}.apk" })
+        if (!target.exists() || target.length() < 100_000L) return null
+        if (info.sha256.isNotBlank()) {
+            val actual = runCatching { computeSha256(target) }.getOrNull() ?: return null
+            if (!actual.equals(info.sha256.trim(), ignoreCase = true)) {
+                target.delete()
+                return null
+            }
+        }
+        return target
+    }
+
     suspend fun checkForUpdate(currentVersion: String): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
-            // 1. Primary: CDN version.json on `releases` branch (instant, no API rate limit)
             val fromManifest = runCatching { fetchFromVersionJson(currentVersion) }.getOrNull()
             if (fromManifest != null) {
                 return@runCatching fromManifest.takeIf { isNewerVersion(it.versionName, currentVersion) }
             }
 
-            // 2. Fallback: GitHub Releases API
             val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 15000
@@ -133,9 +155,16 @@ object AppUpdater {
         context: Context,
         info: AppUpdateInfo,
         onProgress: (Float, String) -> Unit
-    ): Result<File> = withContext(Dispatchers.IO) {
+    ): Result<Pair<File, InstallLaunchResult>> = withContext(Dispatchers.IO) {
         cancelRequested = false
         runCatching {
+            // Reuse already downloaded & SHA-256 verified APK without re-downloading ~72MB
+            val cached = getCachedVerifiedApk(context, info)
+            if (cached != null) {
+                val res = withContext(Dispatchers.Main) { launchInstaller(context, cached) }
+                return@runCatching cached to res
+            }
+
             val updatesDir = File(context.cacheDir, "updates").apply {
                 if (exists()) listFiles()?.forEach { it.delete() }
                 mkdirs()
@@ -182,10 +211,8 @@ object AppUpdater {
                         throw IllegalStateException("فشل التحقق من سلامة ملف التحديث (SHA-256)")
                     }
                 }
-                withContext(Dispatchers.Main) {
-                    launchInstaller(context, apkFile)
-                }
-                apkFile
+                val res = withContext(Dispatchers.Main) { launchInstaller(context, apkFile) }
+                apkFile to res
             } finally {
                 conn.disconnect()
             }
@@ -205,32 +232,36 @@ object AppUpdater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun launchInstaller(context: Context, apkFile: File) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+    fun launchInstaller(context: Context, apkFile: File): InstallLaunchResult {
+        if (!apkFile.exists()) return InstallLaunchResult.FAILED
+        if (!canInstallPackages(context)) {
             Toast.makeText(
                 context,
-                "اسمح للتطبيق بتثبيت التحديثات ثم اضغط تثبيت مرة أخرى",
+                "اسمح بتثبيت التطبيقات ثم ارجع — سيبدأ التثبيت تلقائياً بدون إعادة التنزيل",
                 Toast.LENGTH_LONG
             ).show()
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return runCatching {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                context.startActivity(settingsIntent)
+                InstallLaunchResult.NEED_PERMISSION
+            }.getOrDefault(InstallLaunchResult.FAILED)
+        }
+        return runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(settingsIntent)
-            return
-        }
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
+            context.startActivity(installIntent)
+            InstallLaunchResult.LAUNCHED
+        }.getOrDefault(InstallLaunchResult.FAILED)
     }
 
     private fun selectBestApkAsset(assets: org.json.JSONArray?): JSONObject? {
@@ -243,13 +274,11 @@ object AppUpdater {
         }
         if (apks.isEmpty()) return null
 
-        // Match exact device CPU ABI first (eliminates error -113 forever!)
         for (abi in Build.SUPPORTED_ABIS) {
             val abiLower = abi.lowercase()
             val match = apks.firstOrNull { it.optString("name").lowercase().contains(abiLower) }
             if (match != null) return match
         }
-        // Fallback to universal APK if present
         return apks.firstOrNull {
             val n = it.optString("name").lowercase()
             n.contains("universal") || (!n.contains("arm64") && !n.contains("armeabi") && !n.contains("x86"))
