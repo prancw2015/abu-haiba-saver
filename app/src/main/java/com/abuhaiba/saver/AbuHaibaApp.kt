@@ -10,6 +10,10 @@ import com.abuhaiba.saver.engine.YtDlpEngine
 import com.abuhaiba.saver.library.AudioPlayerController
 import com.abuhaiba.saver.library.MediaLibraryManager
 import com.abuhaiba.saver.service.DownloadForegroundService
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.analytics.FirebaseAnalytics
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 
 class AbuHaibaApp : Application(), ImageLoaderFactory {
 
@@ -26,6 +30,13 @@ class AbuHaibaApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        if (FirebaseOptions.fromResource(this) != null) {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+            FirebaseAnalytics.getInstance(this)
+            FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = true
+        }
         repository = AppRepository(this)
         engine = YtDlpEngine(this)
         downloadCoordinator = DownloadCoordinator(this, repository, engine)
