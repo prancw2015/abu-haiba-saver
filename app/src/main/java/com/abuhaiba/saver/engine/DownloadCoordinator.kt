@@ -32,7 +32,7 @@ class DownloadCoordinator(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
     private val forcedStartIds = ConcurrentHashMap.newKeySet<String>()
-    private val semaphore = Semaphore(2)
+    private val semaphore = Semaphore(4)
 
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
@@ -257,13 +257,20 @@ class DownloadCoordinator(
                 result.onSuccess { downloadResult ->
                     val path = downloadResult.outputFile?.absolutePath.orEmpty()
                     val size = downloadResult.fileSizeBytes
+                    val fileTitle = downloadResult.outputFile?.nameWithoutExtension?.trim().orEmpty()
+                    val isGeneric = task.title.isBlank() ||
+                        task.title == task.url ||
+                        task.title.startsWith("ميديا من ") ||
+                        task.title.matches(Regex("^عنصر #\\d+$"))
+                    val finalTitle = if (isGeneric && fileTitle.isNotBlank()) fileTitle else task.title
                     val doneLabel = if (task.saveToVault) {
                         "اكتمل الحفظ في الخزنة السرية"
                     } else {
-                        "اكتمل الحفظ في Download/AbuHaibaSaver"
+                        "اكتمل الحفظ: $finalTitle"
                     }
                     updateTask(taskId) {
                         it.copy(
+                            title = finalTitle,
                             status = DownloadStatus.COMPLETED,
                             progress = 100f,
                             etaSeconds = 0L,
@@ -276,7 +283,7 @@ class DownloadCoordinator(
                         HistoryItem(
                             id = task.id,
                             url = task.url,
-                            title = task.title,
+                            title = finalTitle,
                             thumbnailUrl = task.thumbnailUrl,
                             platform = task.platform,
                             mode = task.mode,

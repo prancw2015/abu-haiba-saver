@@ -44,10 +44,13 @@ object FormatUtils {
         return sdf.format(Date(timestamp))
     }
 
-    fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
-        return raw.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_")
+    fun sanitizeFileName(raw: String, maxLen: Int = 100): String {
+        return raw.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]+"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
+            .trim('.')
             .take(maxLen)
+            .trim()
             .ifBlank { "media_${System.currentTimeMillis()}" }
     }
 }

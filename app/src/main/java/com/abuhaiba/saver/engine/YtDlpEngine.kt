@@ -325,11 +325,17 @@ class YtDlpEngine(private val context: Context) {
         }
         val markerFile = File(appContext.cacheDir, "last_path_${task.id}.txt").apply { delete() }
 
-        val safeTitle = FormatUtils.sanitizeFileName(task.title)
-        val outputTemplate = if (task.title.isBlank() || task.title == task.url) {
-            "${targetDir.absolutePath}/%(title).80s [%(id)s].%(ext)s"
+        val isGenericTitle = task.title.isBlank() ||
+            task.title == task.url ||
+            task.title.startsWith("ميديا من ") ||
+            task.title.matches(Regex("^عنصر #\\d+$"))
+        val safeTitle = FormatUtils.sanitizeFileName(task.title).replace("%", "%%")
+        val outputTemplate = if (isGenericTitle) {
+            "${targetDir.absolutePath}/%(title).100s.%(ext)s"
         } else {
-            "${targetDir.absolutePath}/$safeTitle [%(id)s].%(ext)s"
+            val uniqueCheck = targetDir.listFiles()?.any { it.nameWithoutExtension.equals(FormatUtils.sanitizeFileName(task.title), ignoreCase = true) } == true
+            val finalBase = if (uniqueCheck) "${safeTitle}_${System.currentTimeMillis() % 10000}" else safeTitle
+            "${targetDir.absolutePath}/$finalBase.%(ext)s"
         }
 
         val startTimeMs = System.currentTimeMillis()
@@ -341,6 +347,11 @@ class YtDlpEngine(private val context: Context) {
                 addOption("--no-playlist")
                 addOption("--newline")
                 addOption("--progress")
+                addOption("--concurrent-fragments", "8")
+                addOption("--socket-timeout", "15")
+                addOption("--retries", "3")
+                addOption("--fragment-retries", "3")
+                addOption("--no-check-certificates")
                 addOption("-o", outputTemplate)
                 addOption("--print", "after_move:filepath")
 
@@ -368,7 +379,7 @@ class YtDlpEngine(private val context: Context) {
                     addOption("--downloader", "libaria2c.so")
                     addOption(
                         "--downloader-args",
-                        "aria2c:--min-split-size=1M --max-connection-per-server=8 --split=8"
+                        "aria2c:--min-split-size=1M --max-connection-per-server=16 --split=16 --file-allocation=none --max-tries=3 --retry-wait=1"
                     )
                 }
 
