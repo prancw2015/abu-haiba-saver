@@ -2,31 +2,31 @@
   "versionName": "2.7.2",
   "versionCode": 12,
   "releaseTitle": "ABU HAIBA SAVER v2.7.2",
-  "releaseNotes": "• تسريع التنزيل وقوائم التشغيل: رفع التزامن لـ 4 مهام + تحميل متوازي 8 أجزاء + Aria2c بـ 16 اتصال بدون حجز بطيء للمساحة.\n• تسمية الملف من العنوان المكتوب تلقائياً بدون رموز [id]، وتحديث اسم المهمة والسجل بالاسم الحقيقي.",
-  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/tree/releases",
+  "releaseNotes": "- v2.7.2: Boost download & playlist speed (4 concurrent tasks, 8 fragments, aria2c 16x no-alloc) and use clean title-based filenames",
+  "htmlUrl": "https://github.com/prancw2015/abu-haiba-saver/releases/tag/v2.7.2",
   "assets": [
     {
       "name": "app-arm64-v8a-release.apk",
-      "url": "https://raw.githubusercontent.com/prancw2015/abu-haiba-saver/releases/app-arm64-v8a-release.apk",
-      "browser_download_url": "https://raw.githubusercontent.com/prancw2015/abu-haiba-saver/releases/app-arm64-v8a-release.apk",
-      "size": 73312023,
-      "sha256": "e958c5554fff10c3a1cad71eccc28c71cdefe88c4f330ca81a36205340bc7ede",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.7.2/app-arm64-v8a-release.apk",
+      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.7.2/app-arm64-v8a-release.apk",
+      "size": 73311943,
+      "sha256": "d71f3224400177ac7663ff24e78856b9adef638c654fcb1e817b5a7643a5950e",
       "abi": "arm64-v8a"
     },
     {
       "name": "app-armeabi-v7a-release.apk",
-      "url": "https://raw.githubusercontent.com/prancw2015/abu-haiba-saver/releases/app-armeabi-v7a-release.apk",
-      "browser_download_url": "https://raw.githubusercontent.com/prancw2015/abu-haiba-saver/releases/app-armeabi-v7a-release.apk",
-      "size": 66143277,
-      "sha256": "6099a4992de4cf628d92df87995dbbe521a5868983ea8688194990c9154ee5ac",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.7.2/app-armeabi-v7a-release.apk",
+      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.7.2/app-armeabi-v7a-release.apk",
+      "size": 66143197,
+      "sha256": "09c654b1e82e60bb234c0a51215a107fe2c5a4f7c6871cf6315e1a49bbfcba08",
       "abi": "armeabi-v7a"
     },
     {
       "name": "app-x86_64-release.apk",
-      "url": "https://raw.githubusercontent.com/prancw2015/abu-haiba-saver/releases/app-x86_64-release.apk",
-      "browser_download_url": "https://raw.githubusercontent.com/prancw2015/abu-haiba-saver/releases/app-x86_64-release.apk",
-      "size": 76319104,
-      "sha256": "8402aa055114b5cabcfe4b1bf3c65957f46c68dbea993162b1431c4bbc132bc6",
+      "url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.7.2/app-x86_64-release.apk",
+      "browser_download_url": "https://github.com/prancw2015/abu-haiba-saver/releases/download/v2.7.2/app-x86_64-release.apk",
+      "size": 76319020,
+      "sha256": "9ee25cbc9b135fb67768bb858208a4645e0c47024d3d7295f0260461d456bf00",
       "abi": "x86_64"
     }
   ]
